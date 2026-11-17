@@ -107,14 +107,14 @@ class TransactionTestsCommon {
     fun `reference valid tx tests`() {
         val tests = TestHelpers.readResourceAsJson("data/tx_valid.json")
         val count = process(tests.jsonArray, true)
-        assertEquals(121, count)
+        assertEquals(122, count)
     }
 
     @Test
     fun `reference invalid tx tests`() {
         val tests = TestHelpers.readResourceAsJson("data/tx_invalid.json")
         val count = process(tests.jsonArray, false)
-        assertEquals(93, count)
+        assertEquals(97, count)
     }
 
     @Test

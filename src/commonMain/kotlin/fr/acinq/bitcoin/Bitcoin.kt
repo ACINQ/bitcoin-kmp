@@ -197,48 +197,37 @@ public object Bitcoin {
             16.toByte() to OP_16
         )
 
-        return runCatching { Base58Check.decode(address) }.fold(
-            onSuccess = {
-                when {
-                    // Both p2pkh and p2sh addresses encode a 20-bytes hash: anything else would yield an unspendable script.
-                    it.second.size != 20 -> Either.Left(BitcoinError.InvalidAddress)
-
-                    it.first == Base58.Prefix.PubkeyAddressTestnet && (chainHash == Block.Testnet4GenesisBlock.hash || chainHash == Block.Testnet3GenesisBlock.hash || chainHash == Block.RegtestGenesisBlock.hash || chainHash == Block.SignetGenesisBlock.hash) ->
-                        Either.Right(Script.pay2pkh(it.second))
-
-                    it.first == Base58.Prefix.PubkeyAddress && chainHash == Block.LivenetGenesisBlock.hash ->
-                        Either.Right(Script.pay2pkh(it.second))
-
-                    it.first == Base58.Prefix.ScriptAddressTestnet && (chainHash == Block.Testnet4GenesisBlock.hash || chainHash == Block.Testnet3GenesisBlock.hash || chainHash == Block.RegtestGenesisBlock.hash || chainHash == Block.SignetGenesisBlock.hash) ->
-                        Either.Right(listOf(OP_HASH160, OP_PUSHDATA(it.second), OP_EQUAL))
-
-                    it.first == Base58.Prefix.ScriptAddress && chainHash == Block.LivenetGenesisBlock.hash ->
-                        Either.Right(listOf(OP_HASH160, OP_PUSHDATA(it.second), OP_EQUAL))
-
-                    else -> Either.Left(BitcoinError.ChainHashMismatch)
-                }
-            },
-            onFailure = { _ ->
-                runCatching { Bech32.decodeWitnessAddress(address) }.fold(
-                    onSuccess = {
-                        val witnessVersion = witnessVersions[it.second]
-                        when {
-                            witnessVersion == null -> Either.Left(BitcoinError.InvalidWitnessVersion(it.second.toInt()))
-                            it.third.size != 20 && it.third.size != 32 -> Either.Left(BitcoinError.InvalidBech32Address)
-                            it.first == "bc" && chainHash == Block.LivenetGenesisBlock.hash -> Either.Right(listOf(witnessVersion, OP_PUSHDATA(it.third)))
-                            it.first == "tb" && chainHash == Block.Testnet4GenesisBlock.hash -> Either.Right(listOf(witnessVersion, OP_PUSHDATA(it.third)))
-                            it.first == "tb" && chainHash == Block.Testnet3GenesisBlock.hash -> Either.Right(listOf(witnessVersion, OP_PUSHDATA(it.third)))
-                            it.first == "tb" && chainHash == Block.SignetGenesisBlock.hash -> Either.Right(listOf(witnessVersion, OP_PUSHDATA(it.third)))
-                            it.first == "bcrt" && chainHash == Block.RegtestGenesisBlock.hash -> Either.Right(listOf(witnessVersion, OP_PUSHDATA(it.third)))
-                            else -> Either.Left(BitcoinError.ChainHashMismatch)
-                        }
-                    },
-                    onFailure = {
-                        Either.Left(BitcoinError.InvalidAddress)
-                    }
-                )
+        runCatching { Base58Check.decode(address) }.getOrNull()?.let { (prefix, data) ->
+            val isMainnet = chainHash == Block.LivenetGenesisBlock.hash
+            val isTestnet = chainHash == Block.Testnet4GenesisBlock.hash || chainHash == Block.Testnet3GenesisBlock.hash || chainHash == Block.RegtestGenesisBlock.hash || chainHash == Block.SignetGenesisBlock.hash
+            return when {
+                // Both p2pkh and p2sh addresses encode a 20-bytes hash: anything else would yield an unspendable script.
+                data.size != 20 -> Either.Left(BitcoinError.InvalidAddress)
+                prefix == Base58.Prefix.PubkeyAddressTestnet && isTestnet -> Either.Right(Script.pay2pkh(data))
+                prefix == Base58.Prefix.PubkeyAddress && isMainnet -> Either.Right(Script.pay2pkh(data))
+                prefix == Base58.Prefix.ScriptAddressTestnet && isTestnet -> Either.Right(listOf(OP_HASH160, OP_PUSHDATA(data), OP_EQUAL))
+                prefix == Base58.Prefix.ScriptAddress && chainHash == Block.LivenetGenesisBlock.hash -> Either.Right(listOf(OP_HASH160, OP_PUSHDATA(data), OP_EQUAL))
+                else -> Either.Left(BitcoinError.ChainHashMismatch)
             }
-        )
+        }
+        // Base58 failed, try Bech32
+        runCatching { Bech32.decodeWitnessAddress(address) }.getOrNull()?.let { (prefix, version, program) ->
+            val witnessVersion = witnessVersions[version]
+            return when {
+                witnessVersion == null -> Either.Left(BitcoinError.InvalidWitnessVersion(version.toInt()))
+                witnessVersion == OP_0 && program.size != 20 && program.size != 32 -> Either.Left(BitcoinError.InvalidBech32Address)
+                program.size !in 2..40 -> Either.Left(BitcoinError.InvalidBech32Address)
+                prefix == "bc" && chainHash == Block.LivenetGenesisBlock.hash -> Either.Right(listOf(witnessVersion, OP_PUSHDATA(program)))
+                prefix == "tb" && chainHash == Block.Testnet4GenesisBlock.hash -> Either.Right(listOf(witnessVersion, OP_PUSHDATA(program)))
+                prefix == "tb" && chainHash == Block.Testnet3GenesisBlock.hash -> Either.Right(listOf(witnessVersion, OP_PUSHDATA(program)))
+                prefix == "tb" && chainHash == Block.SignetGenesisBlock.hash -> Either.Right(listOf(witnessVersion, OP_PUSHDATA(program)))
+                prefix == "bcrt" && chainHash == Block.RegtestGenesisBlock.hash -> Either.Right(listOf(witnessVersion, OP_PUSHDATA(program)))
+                else -> Either.Left(BitcoinError.ChainHashMismatch)
+            }
+        }
+
+        // Bech32 failed too
+        return Either.Left(BitcoinError.InvalidAddress)
     }
 }
 

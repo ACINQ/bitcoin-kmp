@@ -7,6 +7,7 @@ import fr.acinq.bitcoin.Bitcoin.computeP2ShOfP2WpkhAddress
 import fr.acinq.bitcoin.Bitcoin.computeP2WpkhAddress
 import fr.acinq.secp256k1.Hex
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertTrue
@@ -128,6 +129,29 @@ class BitcoinTestsCommon {
         assertEquals(addressToPublicKeyScript(Block.Testnet3GenesisBlock.hash, Bech32.encodeWitnessAddress("tb", 0, Crypto.sha256(script))).right, Script.pay2wsh(script))
         assertEquals(addressToPublicKeyScript(Block.SignetGenesisBlock.hash, Bech32.encodeWitnessAddress("tb", 0, Crypto.sha256(script))).right, Script.pay2wsh(script))
         assertEquals(addressToPublicKeyScript(Block.RegtestGenesisBlock.hash, Bech32.encodeWitnessAddress("bcrt", 0, Crypto.sha256(script))).right, Script.pay2wsh(script))
+    }
+
+    @Test
+    fun `decode pay-to-anchor addresses`() {
+        // P2A is a witness v1 output with a 2-byte program (OP_1 <4e73>): BIP 350 allows v1+ programs of 2 to 40 bytes.
+        val program = Hex.decode("4e73")
+        assertEquals("bc1pfeessrawgf", Bech32.encodeWitnessAddress("bc", 1, program))
+        val addresses = listOf(
+            Block.LivenetGenesisBlock.hash to "bc1pfeessrawgf",
+            Block.Testnet4GenesisBlock.hash to Bech32.encodeWitnessAddress("tb", 1, program),
+            Block.Testnet3GenesisBlock.hash to Bech32.encodeWitnessAddress("tb", 1, program),
+            Block.SignetGenesisBlock.hash to Bech32.encodeWitnessAddress("tb", 1, program),
+            Block.RegtestGenesisBlock.hash to Bech32.encodeWitnessAddress("bcrt", 1, program),
+        )
+        addresses.forEach { (chainHash, address) ->
+            // The bech32m decoder accepts it...
+            val (_, version, decoded) = Bech32.decodeWitnessAddress(address)
+            assertEquals(1, version.toInt())
+            assertContentEquals(program, decoded)
+            // ...so converting it to a public key script must work too, and round-trip.
+            assertEquals(Script.pay2anchor, addressToPublicKeyScript(chainHash, address).right, address)
+            assertEquals(address, addressFromPublicKeyScript(chainHash, Script.pay2anchor).right)
+        }
     }
 
     @Test

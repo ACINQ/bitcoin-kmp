@@ -22,6 +22,7 @@ import fr.acinq.bitcoin.ScriptFlags.SCRIPT_VERIFY_STRICTENC
 import fr.acinq.bitcoin.crypto.Digest
 import fr.acinq.bitcoin.crypto.hmac
 import fr.acinq.secp256k1.Secp256k1
+import fr.acinq.secp256k1.Secp256k1Exception
 import kotlin.jvm.JvmStatic
 
 public object Crypto {
@@ -392,10 +393,14 @@ public object Crypto {
         /* Copy S value */
         derSignature.copyInto(output, 64 - slen, spos, spos + slen)
 
+        // throws if r or s >= n: such signatures are invalid
+        Secp256k1.signatureNormalize(output)
         output.byteVector64()
     } catch (_: IllegalArgumentException) {
         ByteVector64.Zeroes
     } catch (_: IndexOutOfBoundsException) {
+        ByteVector64.Zeroes
+    } catch (_: Secp256k1Exception) {
         ByteVector64.Zeroes
     }
 

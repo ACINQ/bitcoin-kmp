@@ -54,8 +54,7 @@ class SegwitTestsCommon {
         val tx = Transaction.read(
             "0100000002fff7f7881a8099afa6940d42d1e7f6362bec38171ea3edf433541db4e4ad969f0000000000eeffffffef51e1b804cc89d182d279655c3aa89e815b1b309fe287d9b2b55d57b90ec68a0100000000ffffffff02202cb206000000001976a9148280b37df378db99f66f85c95a783a76ac7a6d5988ac9093510d000000001976a9143bde42dbee7e4dbe6a21b2d50ce2f0167faa815988ac11000000"
         )
-        val hash = Transaction.hashForSigning(
-            tx,
+        val hash = tx.hashForSigning(
             1,
             Hex.decode("76a9141d0f172a0ecb48aee1be1f2687d2963ae33f71a188ac"),
             SIGHASH_ALL,
@@ -88,7 +87,7 @@ class SegwitTestsCommon {
         val priv = PrivateKey.fromHex("619c335025c7f4012e556c2a58b2506e30b8511b53ade95ea316fd8c3286feb901")
         val pub = priv.publicKey()
         val pubKeyScript = Script.write(Script.pay2wpkh(pub)).byteVector()
-        val runner = Script.Runner(Script.Context(tx, 1, 600000000L.toSatoshi(), listOf()), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        val runner = Script.Runner(Script.Context(tx, 1, 600000000L.toSatoshi(), SpentOutputs(listOf())), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
         assertTrue(runner.verifyScripts(tx.txIn[1].signatureScript, pubKeyScript, tx.txIn[1].witness))
     }
 
@@ -116,7 +115,7 @@ class SegwitTestsCommon {
             "0100000000010146cf03f5df6e9a36b1409e66791dea53b22cb330e51239ebd15f12d269e0adc40000000000ffffffff0180f0fa02000000001600140f66351d05269952302a607b4d6fb69517387a9702483045022100b2b47d485f897c428b284eefc5f0e0bf854aac0ac9de21d5eb4984eec8bd21d702206ab2c763bf8c95e2aa924c628dd696adff659fed9cff1d7ed2bc617206ab06e5012102edc343e7c422e94cca4c2a87a4f7ce54594c1b68682bbeefa130295e471ac01900000000",
             Protocol.PROTOCOL_VERSION
         )
-        Transaction.correctlySpends(tx2, listOf(tx1), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        tx2.correctlySpends(listOf(tx1), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
     }
 
     @Test
@@ -145,8 +144,7 @@ class SegwitTestsCommon {
                 txOut = listOf(TxOut(3900000L.toSatoshi(), Script.pay2wpkh(pub1))),
                 lockTime = 0
             )
-            val sig = Transaction.signInput(
-                tmp,
+            val sig = tmp.signInput(
                 0,
                 tx1.txOut[0].publicKeyScript,
                 SIGHASH_ALL,
@@ -157,7 +155,7 @@ class SegwitTestsCommon {
             tmp.updateSigScript(0, listOf(OP_PUSHDATA(sig), OP_PUSHDATA(pub1)))
         }
 
-        Transaction.correctlySpends(tx2, listOf(tx1), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        tx2.correctlySpends(listOf(tx1), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
         assertEquals(tx2.txid, TxId("f25b3fecc9652466926237d96e4bc7ee2c984051fe48e61417aba218af5570c3"))
         // this tx was published on testnet as f25b3fecc9652466926237d96e4bc7ee2c984051fe48e61417aba218af5570c3
 
@@ -177,8 +175,7 @@ class SegwitTestsCommon {
             // mind this: the pubkey script used for signing is not the prevout pubscript (which is just a push
             // of the pubkey hash), but the actual script that is evaluated by the script engine, in this case a PAY2PKH script
             val pubKeyScript = Script.pay2pkh(pub1)
-            val sig = Transaction.signInput(
-                tmp,
+            val sig = tmp.signInput(
                 0,
                 pubKeyScript,
                 SIGHASH_ALL,
@@ -190,7 +187,7 @@ class SegwitTestsCommon {
             tmp.updateWitness(0, witness)
         }
 
-        Transaction.correctlySpends(tx3, listOf(tx2), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        tx3.correctlySpends(listOf(tx2), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
         assertEquals(tx3.txid, TxId("739e7cba97af259d2c089690adea00aa78b1c8d7995aa9377be58fe5332378aa"))
         // this tx was published on testnet as 739e7cba97af259d2c089690adea00aa78b1c8d7995aa9377be58fe5332378aa
     }
@@ -235,8 +232,7 @@ class SegwitTestsCommon {
                 txOut = listOf(TxOut(4900000L.toSatoshi(), Script.pay2wsh(redeemScript))),
                 lockTime = 0
             )
-            val sig = Transaction.signInput(
-                tmp,
+            val sig = tmp.signInput(
                 0,
                 tx1.txOut[1].publicKeyScript,
                 SIGHASH_ALL,
@@ -246,7 +242,7 @@ class SegwitTestsCommon {
             )
             tmp.updateSigScript(0, listOf(OP_PUSHDATA(sig), OP_PUSHDATA(pub1)))
         }
-        Transaction.correctlySpends(tx2, listOf(tx1), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        tx2.correctlySpends(listOf(tx1), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
         assertEquals(tx2.txid, TxId("2f8360a06a31ca642d717b1857aa86b3306fc554fa9c437d88b4bc61b7f2b3e9"))
         // this tx was published on testnet as 2f8360a06a31ca642d717b1857aa86b3306fc554fa9c437d88b4bc61b7f2b3e9
 
@@ -259,8 +255,7 @@ class SegwitTestsCommon {
                 lockTime = 0
             )
             val pubKeyScript = Script.write(Script.createMultiSigMofN(2, listOf(pub2, pub3)))
-            val sig2 = Transaction.signInput(
-                tmp,
+            val sig2 = tmp.signInput(
                 0,
                 pubKeyScript,
                 SIGHASH_ALL,
@@ -268,8 +263,7 @@ class SegwitTestsCommon {
                 SigVersion.SIGVERSION_WITNESS_V0,
                 priv2
             )
-            val sig3 = Transaction.signInput(
-                tmp,
+            val sig3 = tmp.signInput(
                 0,
                 pubKeyScript,
                 SIGHASH_ALL,
@@ -281,7 +275,7 @@ class SegwitTestsCommon {
             tmp.updateWitness(0, witness)
         }
 
-        Transaction.correctlySpends(tx3, listOf(tx2), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        tx3.correctlySpends(listOf(tx2), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
         assertEquals(tx3.txid, TxId("4817f79def9d9f559ddaa636f0c196e79f31bc959feead77b4151733114c652a"))
         // this tx was published on testnet as 4817f79def9d9f559ddaa636f0c196e79f31bc959feead77b4151733114c652a
     }
@@ -316,8 +310,7 @@ class SegwitTestsCommon {
                 lockTime = 0
             )
             val pubKeyScript = Script.pay2pkh(pub1)
-            val sig = Transaction.signInput(
-                tmp,
+            val sig = tmp.signInput(
                 0,
                 pubKeyScript,
                 SIGHASH_ALL,
@@ -329,7 +322,7 @@ class SegwitTestsCommon {
             tmp.updateSigScript(0, listOf(OP_PUSHDATA(script))).updateWitness(0, witness)
         }
 
-        Transaction.correctlySpends(tx1, listOf(tx), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        tx1.correctlySpends(listOf(tx), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
         assertEquals(tx1.txid, TxId("4807cb10f50df84acd7766245133f902d22d91b7e8bfe77c4bbcb0cf9b017a86"))
         // this tx was published on testnet as 4807cb10f50df84acd7766245133f902d22d91b7e8bfe77c4bbcb0cf9b017a86
     }

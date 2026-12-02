@@ -201,10 +201,10 @@ public abstract class BtcSerializer<T> {
         public fun writeBytes(input: ByteArray, out: Output): Unit = out.write(input)
 
         @JvmStatic
-        public fun writeBytes(input: ByteVector, out: Output): Unit = writeBytes(input.toByteArray(), out)
+        public fun writeBytes(input: ByteVector, out: Output): Unit = out.write(input.bytes, input.offset, input.size())
 
         @JvmStatic
-        public fun writeBytes(input: ByteVector32, out: Output): Unit = writeBytes(input.toByteArray(), out)
+        public fun writeBytes(input: ByteVector32, out: Output): Unit = out.write(input.bytes, input.offset, input.size())
 
         @JvmStatic
         public fun varstring(input: Input): String {
@@ -239,7 +239,8 @@ public abstract class BtcSerializer<T> {
 
         @JvmStatic
         public fun writeScript(input: ByteVector, out: Output) {
-            writeScript(input.toByteArray(), out)
+            writeVarint(input.size(), out)
+            writeBytes(input, out)
         }
 
         public fun <T> readCollection(

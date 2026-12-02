@@ -320,7 +320,7 @@ public data class KeyPath(@JvmField val path: List<Long>) {
         public fun fromPath(path: String): KeyPath = KeyPath(path)
 
         public fun childNumberToString(childNumber: Long, hardenedSuffix: Char = '\''): String = if (DeterministicWallet.isHardened(childNumber)) {
-            ((childNumber - DeterministicWallet.hardenedKeyIndex).toString() + hardenedSuffix)
+            ((childNumber - hardenedKeyIndex).toString() + hardenedSuffix)
         } else {
             childNumber.toString()
         }

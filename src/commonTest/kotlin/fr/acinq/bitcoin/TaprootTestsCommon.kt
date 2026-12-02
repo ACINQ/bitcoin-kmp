@@ -17,7 +17,6 @@ package fr.acinq.bitcoin
 
 import fr.acinq.bitcoin.Bech32.hrp
 import fr.acinq.bitcoin.Bitcoin.addressToPublicKeyScript
-import fr.acinq.bitcoin.Transaction.Companion.hashForSigningSchnorr
 import fr.acinq.bitcoin.io.ByteArrayInput
 import fr.acinq.secp256k1.Hex
 import fr.acinq.secp256k1.Secp256k1
@@ -40,7 +39,7 @@ class TaprootTestsCommon {
         val inputs = List(3) { TxOut(50_000.sat(), ByteVector("76a91489abcdefabbaabbaabbaabbaabbaabbaabbaabba88ac")) }
 
         val exception = assertFailsWith<IllegalArgumentException> {
-            hashForSigningSchnorr(tx, 2, inputs, SigHash.SIGHASH_SINGLE, SigVersion.SIGVERSION_TAPROOT)
+           tx. hashForSigningSchnorr(2, SpentOutputs(inputs), SigHash.SIGHASH_SINGLE, SigVersion.SIGVERSION_TAPROOT)
         }
         assertContains(exception.message ?: "", "corresponding output")
     }
@@ -74,7 +73,7 @@ class TaprootTestsCommon {
         }
 
         // check that tx1's signature is valid
-        val hash = hashForSigningSchnorr(tx1, 0, listOf(tx.txOut.first()), sighashType, SigVersion.SIGVERSION_TAPROOT)
+        val hash = tx1.hashForSigningSchnorr(0, SpentOutputs(listOf(tx.txOut.first())), sighashType, SigVersion.SIGVERSION_TAPROOT)
         assertTrue(Crypto.verifySignatureSchnorr(hash, sig, outputKey))
 
         // re-create signature
@@ -112,9 +111,9 @@ class TaprootTestsCommon {
             0
         )
         val sigHashType = 0
-        val sig = Transaction.signInputTaprootKeyPath(privateKey, tx1, 0, listOf(tx.txOut[1]), sigHashType, scriptTree = null)
+        val sig = tx1.signInputTaprootKeyPath(privateKey, 0, SpentOutputs(listOf(tx.txOut[1])), sigHashType, scriptTree = null)
         val tx2 = tx1.updateWitness(0, Script.witnessKeyPathPay2tr(sig))
-        Transaction.correctlySpends(tx2, tx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        tx2.correctlySpends(listOf(tx), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
     }
 
     @Test
@@ -125,7 +124,7 @@ class TaprootTestsCommon {
         val tx2 = Transaction.read(
             "01000000000101d1f1c1f8cdf6759167b90f52c9ad358a369f95284e841d7a2536cef31c0549580100000000fdffffff020000000000000000316a2f49206c696b65205363686e6f7272207369677320616e6420492063616e6e6f74206c69652e204062697462756734329e06010000000000225120a37c3903c8d0db6512e2b40b0dffa05e5a3ab73603ce8c9c4b7771e5412328f90140a60c383f71bac0ec919b1d7dbc3eb72dd56e7aa99583615564f9f99b8ae4e837b758773a5b2e4c51348854c8389f008e05029db7f464a5ff2e01d5e6e626174affd30a00"
         )
-        Transaction.correctlySpends(tx2, tx1, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        tx2.correctlySpends(tx1, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
     }
 
     @Test
@@ -136,7 +135,7 @@ class TaprootTestsCommon {
         val tx2 = Transaction.read(
             "020000000001041ee2529c53a3c05c1e35fa853b9209cbc1a17be31aae9f4e7ea42d13f24c65890000000000ffffffff1ee2529c53a3c05c1e35fa853b9209cbc1a17be31aae9f4e7ea42d13f24c65890100000000ffffffff1ee2529c53a3c05c1e35fa853b9209cbc1a17be31aae9f4e7ea42d13f24c65890200000000ffffffff1ee2529c53a3c05c1e35fa853b9209cbc1a17be31aae9f4e7ea42d13f24c65890300000000ffffffff01007ea60000000000225120a457d0c0399b499ed2df571d612ba549ae7f199387edceac175999210f6aa39d0141b23008b3e044d16078fc93ae4f342b6e5ba44241c598503f80269fd66e7ce484e926b2ff58ac5633be79857951b3dc778082fd38a9e06a1139e6eea41a8680c7010141be98ba2a47fce6fbe4f7456e5fe0c2381f38ed3ae3b89d0748fdbfc6936b68019e01ff60343abbea025138e58aed2544dc8d3c0b2ccb35e2073fa2f9feeff5ed010141466d525b97733d4733220694bf747fd6e9d4b0b96ea3b2fb06b7486b4b8e864df0057481a01cf10f7ea06849fb4717d62b902fe5807a1cba03a46bf3a7087e940101418dbfbdd2c164005eceb0de04c317b9cae62b0c97ed33da9dcec6301fa0517939b9024eba99e22098a5b0d86eb7218957883ea9fc13b737e1146ae2b95185fcf90100000000"
         )
-        Transaction.correctlySpends(tx2, tx1, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        tx2.correctlySpends(tx1, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
     }
 
     @Test
@@ -147,7 +146,7 @@ class TaprootTestsCommon {
         val tx2 = Transaction.read(
             "020000000001027bc0bba407bc67178f100e352bf6e047fae4cbf960d783586cb5e430b3b700e70000000000feffffff7bc0bba407bc67178f100e352bf6e047fae4cbf960d783586cb5e430b3b700e70100000000feffffff01b4ba0e0000000000160014173fd310e9db2c7e9550ce0f03f1e6c01d833aa90140134896c42cd95680b048845847c8054756861ffab7d4abab72f6508d67d1ec0c590287ec2161dd7884983286e1cd56ce65c08a24ee0476ede92678a93b1b180c03407b5d614a4610bf9196775791fcc589597ca066dcd10048e004cd4c7341bb4bb90cee4705192f3f7db524e8067a5222c7f09baf29ef6b805b8327ecd1e5ab83ca2220f5b059b9a72298ccbefff59d9b943f7e0fc91d8a3b944a95e7b6390cc99eb5f4ac41c0d9dfdf0fe3c83e9870095d67fff59a8056dad28c6dfb944bb71cf64b90ace9a7776b22a1185fb2dc9524f6b178e2693189bf01655d7f38f043923668dc5af45bffd30a00"
         )
-        Transaction.correctlySpends(tx2, tx1, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        tx2.correctlySpends(tx1, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
     }
 
     @Test
@@ -158,7 +157,7 @@ class TaprootTestsCommon {
         val tx2 = Transaction.read(
             "02000000000101b41b20295ac85fd2ae3e3d02900f1a1e7ddd6139b12e341386189c03d6f5795b0000000000fdffffff0100000000000000003c6a3a546878205361746f7368692120e2889e2f32316d696c20466972737420546170726f6f74206d756c7469736967207370656e64202d426974476f044123b1d4ff27b16af4b0fcb9672df671701a1a7f5a6bb7352b051f461edbc614aa6068b3e5313a174f90f3d95dc4e06f69bebd9cf5a3098fde034b01e69e8e788901400fd4a0d3f36a1f1074cb15838a48f572dc18d412d0f0f0fc1eeda9fa4820c942abb77e4d1a3c2b99ccf4ad29d9189e6e04a017fe611748464449f681bc38cf394420febe583fa77e49089f89b78fa8c116710715d6e40cc5f5a075ef1681550dd3c4ad20d0fa46cb883e940ac3dc5421f05b03859972639f51ed2eccbf3dc5a62e2e1b15ac41c02e44c9e47eaeb4bb313adecd11012dfad435cd72ce71f525329f24d75c5b9432774e148e9209baf3f1656a46986d5f38ddf4e20912c6ac28f48d6bf747469fb100000000"
         )
-        Transaction.correctlySpends(tx2, tx1, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        tx2.correctlySpends(tx1, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
     }
 
     @Test
@@ -174,7 +173,7 @@ class TaprootTestsCommon {
         val tx = Transaction.read(
             "010000000001022373cf02ce7df6500ae46a4a0fbbb1b636d2debed8f2df91e2415627397a34090000000000fdffffff88c23d928893cd3509845516cf8411b7cab2738c054cc5ce7e4bde9586997c770000000000fdffffff0200000000000000002b6a29676d20746170726f6f7420f09fa5952068747470733a2f2f626974636f696e6465766b69742e6f72676e9e1100000000001976a91405070d0290da457409a37db2e294c1ffbc52738088ac04410adf90fd381d4a13c3e73740b337b230701189ed94abcb4030781635f035e6d3b50b8506470a68292a2bc74745b7a5732a28254b5f766f09e495929ec308090b01004620c13e6d193f5d04506723bd67abcc5d31b610395c445ac6744cb0a1846b3aabaeac20b0e2e48ad7c3d776cf6f2395c504dc19551268ea7429496726c5d5bf72f9333cba519c21c0000000000000000000000000000000000000000000000000000000000000000104414636070d21adc8280735383102f7a0f5978cea257777a23934dd3b458b79bf388aca218e39e23533a059da173e402c4fc5e3375e1f839efb22e9a5c2a815b07301004620c13e6d193f5d04506723bd67abcc5d31b610395c445ac6744cb0a1846b3aabaeac20b0e2e48ad7c3d776cf6f2395c504dc19551268ea7429496726c5d5bf72f9333cba519c21c0000000000000000000000000000000000000000000000000000000000000000100000000"
         )
-        Transaction.correctlySpends(tx, inputs, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        tx.correctlySpends(inputs, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
     }
 
     @Test
@@ -210,25 +209,25 @@ class TaprootTestsCommon {
         )
 
         // compute all 3 signatures
-        val sigs = privs.map { Transaction.signInputTaprootScriptPath(it, tmp, 0, listOf(fundingTx.txOut[0]), SigHash.SIGHASH_DEFAULT, scriptTree.hash()) }
+        val sigs = privs.map { tmp.signInputTaprootScriptPath(it, 0, SpentOutputs(listOf(fundingTx.txOut[0])), SigHash.SIGHASH_DEFAULT, scriptTree.hash()) }
 
         // one signature is not enough
         val tx = tmp.updateWitness(0, Script.witnessScriptPathPay2tr(internalPubkey, scriptTree, ScriptWitness(listOf(sigs[0], sigs[0], sigs[0])), scriptTree))
         assertFails {
-            Transaction.correctlySpends(tx, fundingTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+            tx.correctlySpends(fundingTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
         }
 
         // spend with sigs #0 and #1
         val tx1 = tmp.updateWitness(0, Script.witnessScriptPathPay2tr(internalPubkey, scriptTree, ScriptWitness(listOf(ByteVector.empty, sigs[1], sigs[0])), scriptTree))
-        Transaction.correctlySpends(tx1, fundingTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        tx1.correctlySpends(fundingTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
 
         // spend with sigs #1 and #2
         val tx2 = tmp.updateWitness(0, Script.witnessScriptPathPay2tr(internalPubkey, scriptTree, ScriptWitness(listOf(sigs[2], ByteVector.empty, sigs[0])), scriptTree))
-        Transaction.correctlySpends(tx2, fundingTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        tx2.correctlySpends(fundingTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
 
         // spend with sigs #0, #1 and #2
         val tx3 = tmp.updateWitness(0, Script.witnessScriptPathPay2tr(internalPubkey, scriptTree, ScriptWitness(listOf(sigs[2], sigs[1], sigs[0])), scriptTree))
-        Transaction.correctlySpends(tx3, fundingTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        tx3.correctlySpends(fundingTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
     }
 
     @Test
@@ -280,7 +279,7 @@ class TaprootTestsCommon {
                 lockTime = 0
             )
             // We still need to provide the tapscript tree because it is used to tweak the private key.
-            val sig = Transaction.signInputTaprootKeyPath(privs[0], tmp, 0, listOf(fundingTx.txOut[0]), SigHash.SIGHASH_DEFAULT, scriptTree)
+            val sig = tmp.signInputTaprootKeyPath(privs[0], 0, SpentOutputs(listOf(fundingTx.txOut[0])), SigHash.SIGHASH_DEFAULT, scriptTree)
             tmp.updateWitness(0, Script.witnessKeyPathPay2tr(sig))
         }
 
@@ -289,7 +288,7 @@ class TaprootTestsCommon {
             tx.toString(),
             "02000000000101c1952516d2f512e8ec29ffe576fcb13903987434ce22479f2e18b5060f0184c20000000000ffffffff0178cdf50500000000160014310b7b9acef217ed007ba904eac9fa45ad5cb064014004174022193d585759ce094bbe47ff23eef0238aaa89a89a0d04c80fa321c9b9056623282c49cfa7388409af5ef9a1ab7e3733b72637edcfb15019018d4d7f5a00000000"
         )
-        Transaction.correctlySpends(tx, fundingTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        tx.correctlySpends(fundingTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
 
         // see https://mempool.space/signet/tx/193962bdc619a1c6f28e3989603a229055b544ee9e12c5ca8cc0a694babd8506
         val fundingTx1 = Transaction.read(
@@ -305,7 +304,7 @@ class TaprootTestsCommon {
                 txOut = listOf(TxOut(fundingTx1.txOut[0].amount - Satoshi(5000), sweepPublicKeyScript)),
                 lockTime = 0
             )
-            val sig = Transaction.signInputTaprootScriptPath(privs[0], tmp, 0, listOf(fundingTx.txOut[0]), SigHash.SIGHASH_DEFAULT, leaves[0].hash())
+            val sig = tmp.signInputTaprootScriptPath(privs[0], 0, SpentOutputs(listOf(fundingTx.txOut[0])), SigHash.SIGHASH_DEFAULT, leaves[0].hash())
             val witness = Script.witnessScriptPathPay2tr(internalPubkey, leaves[0], ScriptWitness(listOf(sig)), scriptTree)
             tmp.updateWitness(0, witness)
         }
@@ -315,7 +314,7 @@ class TaprootTestsCommon {
             tx1.toString(),
             "020000000001010685bdba94a6c08ccac5129eee44b55590223a6089398ef2c6a119c6bd6239190000000000ffffffff0178cdf50500000000160014310b7b9acef217ed007ba904eac9fa45ad5cb0640340c6aaa48614bfa03b8cb3c56c84df6214ca223d11b63a7d2dbd67ad4dbb13ccc5ee26890e68b655dfa371fefe8e0117eee854fc3538cbe453ebe6c9ae9d12111022201b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078fac61c01b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f4b756b9676af737379eb8b2767da3e68df7b59757b9f67cb0d21bb5a63ccc1a8a7b49fc07e0495843b92705136c98e1e64d19bf40303f0c2e32d9c58413b770200000000"
         )
-        Transaction.correctlySpends(tx1, fundingTx1, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        tx1.correctlySpends(fundingTx1, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
 
         // see https://mempool.space/signet/tx/b4dfa342b434709e1b4fd46a2caf7661a195267445ba4402bb2364b174edc5a6
         val fundingTx2 = Transaction.read(
@@ -332,7 +331,7 @@ class TaprootTestsCommon {
                 txOut = listOf(TxOut(fundingTx2.txOut[0].amount - Satoshi(5000), sweepPublicKeyScript)),
                 lockTime = 0
             )
-            val sig = Transaction.signInputTaprootScriptPath(privs[1], tmp, 0, listOf(fundingTx2.txOut[0]), SigHash.SIGHASH_DEFAULT, leaves[1].hash())
+            val sig = tmp.signInputTaprootScriptPath(privs[1], 0, SpentOutputs(listOf(fundingTx2.txOut[0])), SigHash.SIGHASH_DEFAULT, leaves[1].hash())
             val witness = Script.witnessScriptPathPay2tr(internalPubkey, leaves[1], ScriptWitness(listOf(sig)), scriptTree)
             tmp.updateWitness(0, witness)
         }
@@ -342,7 +341,7 @@ class TaprootTestsCommon {
             tx2.toString(),
             "02000000000101a6c5ed74b16423bb0244ba45742695a16176af2c6ad44f1b9e7034b442a3dfb40000000000ffffffff0178cdf50500000000160014310b7b9acef217ed007ba904eac9fa45ad5cb06403409ded7b5094a959650a725f4c1d87f5ba17904a14085ad5ec65c4b2ebb817c8e9193a31091ad3c9ac393bc394dd2a85f2456908cc2209760540e5094b32ccec392220c050c3f0b8d45b9e093a91cb96d097b24100e66585d0d8561e01c1231837493fac61c01b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078fb3377ed08656d10020a2669defa10b1493771fbd61be8e3dbe2d8232a6b9805ca7b49fc07e0495843b92705136c98e1e64d19bf40303f0c2e32d9c58413b770200000000"
         )
-        Transaction.correctlySpends(tx2, fundingTx2, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        tx2.correctlySpends(fundingTx2, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
 
         // see https://mempool.space/signet/tx/97196e1dc3ee089955d2a738143a66a34166d0c7f0a85d8ad4ba2c972dc0555c
         val fundingTx3 = Transaction.read(
@@ -358,7 +357,7 @@ class TaprootTestsCommon {
                 txOut = listOf(TxOut(fundingTx3.txOut[0].amount - Satoshi(5000), addressToPublicKeyScript(blockchain, "tb1qxy9hhxkw7gt76qrm4yzw4j06gkk4evryh8ayp7").right!!)),
                 lockTime = 0
             )
-            val sig = Transaction.signInputTaprootScriptPath(privs[2], tmp, 0, listOf(fundingTx3.txOut[1]), SigHash.SIGHASH_DEFAULT, leaves[2].hash())
+            val sig = tmp.signInputTaprootScriptPath(privs[2], 0, SpentOutputs(listOf(fundingTx3.txOut[1])), SigHash.SIGHASH_DEFAULT, leaves[2].hash())
             val witness = Script.witnessScriptPathPay2tr(internalPubkey, leaves[2], ScriptWitness(listOf(sig)), scriptTree)
             tmp.updateWitness(0, witness)
         }
@@ -368,7 +367,7 @@ class TaprootTestsCommon {
             tx3.toString(),
             "020000000001015c55c02d972cbad48a5da8f0c7d06641a3663a1438a7d2559908eec31d6e19970100000000ffffffff018ca5f50500000000160014310b7b9acef217ed007ba904eac9fa45ad5cb0640340c10da2636457db468385345303e984ee949d0815745f5dcba67cde603ef02738b6f26f6c44beef0a93d9fcbb82571d215ca2cf04a1894ce01d2eaf7b6068260a2220a4fbd2c1822592c0ae8afa0e63a0d4c56a571179e93fd61615627f419fd0be9aac41c01b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f35b9c8be6dc0c33d6ce3cc9d3ba04c509b3f5b0139254f67d3184a5a238901f400000000"
         )
-        Transaction.correctlySpends(tx3, fundingTx3, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        tx3.correctlySpends(fundingTx3, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
     }
 
     @Test
@@ -380,7 +379,7 @@ class TaprootTestsCommon {
         val parentTx = Transaction.read(
             "020000000001011c0bf7a36ae6f663be6424d8fb84672fec0c2efb9753630675d1fe9836785fff0000000000fdffffff02906500000000000022512056e1005938333d0095cd0b7225e47216417619867bc12ae91c5b61cbc95a315ef5e6010000000000160014dbd208b293eaae96ded0424695f68718b97cd8290247304402206c1d49b0c0afc55e48b3ff56ab09c71be9f52a38ca69e88b89fbee437cdf68df02201984d8e67629b5a8dd477d09fb3abae18e98d33c41f2b57696f98c1d90af807201210331a2f9b23d7dbb4eb51050b1d35a88b608e48cc6e48c23051b362a498887fc8600000000"
         )
-        Transaction.correctlySpends(tx, parentTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        tx.correctlySpends(parentTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
 
         // check that we can also serialize this tx and get the same result
         val serializedTx = Transaction.write(tx)
@@ -411,10 +410,10 @@ class TaprootTestsCommon {
 
         assertFails {
             // invalid and not relayed by nodes with default policy settings because of OP_SUCCESSx in the script
-            Transaction.correctlySpends(tx2, parentTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+            tx2.correctlySpends(parentTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
         }
         // block validation deactivates the policy which rejects this transactions
-        Transaction.correctlySpends(tx2, parentTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS xor ScriptFlags.SCRIPT_VERIFY_DISCOURAGE_OP_SUCCESS)
+        tx2.correctlySpends(parentTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS xor ScriptFlags.SCRIPT_VERIFY_DISCOURAGE_OP_SUCCESS)
 
         // check that we can also deserialize this tx and get the same result
         val tx3 = Transaction.read(Transaction.write(tx2))
@@ -428,7 +427,7 @@ class TaprootTestsCommon {
         val parentTx = Transaction.read(
             "0100000000010273721ae5e7d59775f7104670fc8f74e9dee6fe57de47a2ebc14c95cafe4241050000000000fdffffff73721ae5e7d59775f7104670fc8f74e9dee6fe57de47a2ebc14c95cafe4241050100000000fdffffff025459f00200000000225120ca991d5bfbc6840c7568146e305f9eb67d8650948b1f929e941659b2649195941ea50c000000000022512051bf94b8b1d63574a47847d5fdccf2c90953189fa0220cf8f2d6284cf60e5f820140a844d30c2231d6e9c370b094200004475f21545efbd548a6f374ea956e2eea51d62d7048350130bc2fca3a5517ffe34d9e02d150ac58aba2920c88acb3cfc7fe014089d904d0be731c542ef9fe623b19502483348b1b6e0c9058e31c5ebd755070a27aa7dea288b839e2853da70607ea35851394f887e71c1ed58f15bf661969aa5900000000"
         )
-        Transaction.correctlySpends(tx, parentTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        tx.correctlySpends(parentTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
 
         // check that we can also serialize this tx and get the same result
         val serializedTx = Transaction.write(tx)

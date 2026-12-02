@@ -225,7 +225,7 @@ class ScriptTestsCommon {
             val expected = expectedText == "OK"
 
             fun doTest(flags: Int) {
-                val ctx = Script.Context(tx, 0, amount, listOf())
+                val ctx = Script.Context(tx, 0, amount, SpentOutputs(listOf()))
                 val runner = Script.Runner(ctx, flags)
                 val result = try {
                     runner.verifyScripts(scriptSig, scriptPubKey, witness)
@@ -240,7 +240,7 @@ class ScriptTestsCommon {
             // Verify that removing flags from a passing test or adding flags to a failing test does not change the result.
             repeat(256) {
                 val extraFlags = Random.nextInt(ScriptFlags.MAX_SCRIPT_VERIFY_FLAGS)
-                var combinedFlags = if (expected) flags and extraFlags.inv() else flags or extraFlags
+                val combinedFlags = if (expected) flags and extraFlags.inv() else flags or extraFlags
                 // Weed out some invalid flag combinations.
                 if ((combinedFlags and SCRIPT_VERIFY_CLEANSTACK) != 0 && (combinedFlags.inv() and (SCRIPT_VERIFY_P2SH or SCRIPT_VERIFY_WITNESS) != 0)) return@repeat
                 if ((combinedFlags and SCRIPT_VERIFY_WITNESS) != 0 && (combinedFlags.inv() and SCRIPT_VERIFY_P2SH != 0)) return@repeat

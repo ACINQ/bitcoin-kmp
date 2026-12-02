@@ -34,7 +34,7 @@ public object MnemonicCode {
         return zeroes + digits
     }
 
-    private fun toBinary(x: ByteArray): List<Boolean> = x.map(MnemonicCode::toBinary).flatten()
+    private fun toBinary(x: ByteArray): List<Boolean> = x.flatMap(MnemonicCode::toBinary)
 
     private fun fromBinary(bin: List<Boolean>): Int = bin.fold(0) { acc, flag -> if (flag) 2 * acc + 1 else 2 * acc }
 
@@ -63,7 +63,7 @@ public object MnemonicCode {
         tailrec fun toBits(index: Int, acc: List<Boolean> = listOf()): List<Boolean> =
             if (acc.size == 11) acc else toBits(index / 2, listOf(index % 2 != 0) + acc)
 
-        val bits = indexes.map { toBits(it) }.flatten()
+        val bits = indexes.flatMap { toBits(it) }
         val bitlength = (bits.size * 32) / 33
         val databits = bits.subList(0, bitlength)
         val checksumbits = bits.subList(bitlength, bits.size)

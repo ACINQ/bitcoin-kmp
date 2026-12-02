@@ -53,11 +53,11 @@ class CheckLockTimeVerifyTestsCommon {
                 txOut = listOf(TxOut(amount = 100L.toSatoshi(), publicKeyScript = scriptPubKey)),
                 lockTime = 100L
             )
-            val sig = Transaction.signInput(tmpTx, 0, previousTx.txOut[0].publicKeyScript, SigHash.SIGHASH_ALL, previousTx.txOut[0].amount, SigVersion.SIGVERSION_BASE, key)
+            val sig = tmpTx.signInput(0, previousTx.txOut[0].publicKeyScript, SigHash.SIGHASH_ALL, previousTx.txOut[0].amount, SigVersion.SIGVERSION_BASE, key)
             tmpTx.updateSigScript(0, listOf(OP_PUSHDATA(sig), OP_PUSHDATA(key.publicKey())))
         }
 
-        Transaction.correctlySpends(tx, listOf(previousTx), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        tx.correctlySpends(listOf(previousTx), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
 
         // now we try to redeem this tx
         val to = "mi1cMMSL9BZwTQZYpweE1nTmwRxScirPp3"
@@ -71,12 +71,12 @@ class CheckLockTimeVerifyTestsCommon {
                 lockTime = 100L
             )
 
-            val sig = Transaction.signInput(tmpTx, 0, Script.write(scriptPubKey), SigHash.SIGHASH_ALL, keyAlice)
+            val sig = tmpTx.signInput(0, Script.write(scriptPubKey), SigHash.SIGHASH_ALL, keyAlice)
 
             // our script sig is simple our signature followed by "true"
             tmpTx.updateSigScript(0, listOf(OP_PUSHDATA(sig), OP_1))
         }
-        Transaction.correctlySpends(tx1, listOf(tx), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS or ScriptFlags.SCRIPT_VERIFY_CHECKLOCKTIMEVERIFY)
+        tx1.correctlySpends(listOf(tx), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS or ScriptFlags.SCRIPT_VERIFY_CHECKLOCKTIMEVERIFY)
 
         // but we cannot redeem this tx with a single signature from Alice if the lock time of the redeeming tx is < 100
         val tx3 = run {
@@ -87,14 +87,14 @@ class CheckLockTimeVerifyTestsCommon {
                 lockTime = 99L
             )
 
-            val sig = Transaction.signInput(tmpTx, 0, Script.write(scriptPubKey), SigHash.SIGHASH_ALL, keyAlice)
+            val sig = tmpTx.signInput(0, Script.write(scriptPubKey), SigHash.SIGHASH_ALL, keyAlice)
 
             // our script sig is simple our signature followed by "true"
             tmpTx.updateSigScript(0, listOf(OP_PUSHDATA(sig), OP_1))
         }
 
         assertFails {
-            Transaction.correctlySpends(tx3, listOf(tx), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS or ScriptFlags.SCRIPT_VERIFY_CHECKLOCKTIMEVERIFY)
+            tx3.correctlySpends(listOf(tx), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS or ScriptFlags.SCRIPT_VERIFY_CHECKLOCKTIMEVERIFY)
         }
 
         // we can also redeem this tx with 2 signatures from Alice and Bob
@@ -106,12 +106,12 @@ class CheckLockTimeVerifyTestsCommon {
                 lockTime = 0L
             )
 
-            val sig1 = Transaction.signInput(tmpTx, 0, scriptPubKey, SigHash.SIGHASH_ALL, keyAlice)
-            val sig2 = Transaction.signInput(tmpTx, 0, scriptPubKey, SigHash.SIGHASH_ALL, keyBob)
+            val sig1 = tmpTx.signInput(0, scriptPubKey, SigHash.SIGHASH_ALL, keyAlice)
+            val sig2 = tmpTx.signInput(0, scriptPubKey, SigHash.SIGHASH_ALL, keyBob)
             val sigScript = listOf(OP_0, OP_PUSHDATA(sig1), OP_PUSHDATA(sig2), OP_0)
 
             tmpTx.updateSigScript(0, sigScript)
         }
-        Transaction.correctlySpends(tx2, listOf(tx), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS or ScriptFlags.SCRIPT_VERIFY_CHECKLOCKTIMEVERIFY)
+        tx2.correctlySpends(listOf(tx), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS or ScriptFlags.SCRIPT_VERIFY_CHECKLOCKTIMEVERIFY)
     }
 }

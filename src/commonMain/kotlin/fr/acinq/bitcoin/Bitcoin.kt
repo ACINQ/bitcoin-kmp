@@ -21,11 +21,7 @@ import kotlin.jvm.JvmStatic
 
 public const val MaxBlockSize: Int = 1000000
 
-public fun <T> List<T>.updated(i: Int, t: T): List<T> = when (i) {
-    0 -> listOf(t) + this.drop(1)
-    this.lastIndex -> this.dropLast(1) + t
-    else -> this.take(i) + t + this.drop(i + 1)
-}
+public fun <T> List<T>.updated(i: Int, t: T): List<T> = toMutableList().apply { this[i] = t }
 
 public sealed class BitcoinError {
     public abstract val message: String
@@ -137,7 +133,7 @@ public object Bitcoin {
                     when (pubkeyScript[0]) {
                         is OP_0 -> when {
                             Script.isPay2wpkh(pubkeyScript) || Script.isPay2wsh(pubkeyScript) -> Either.Right(Bech32.encodeWitnessAddress(hrp, 0, witnessScript))
-                            else -> return Either.Left(BitcoinError.InvalidScript)
+                            else -> Either.Left(BitcoinError.InvalidScript)
                         }
 
                         is OP_1 -> Either.Right(Bech32.encodeWitnessAddress(hrp, 1, witnessScript))
@@ -156,11 +152,11 @@ public object Bitcoin {
                         is OP_14 -> Either.Right(Bech32.encodeWitnessAddress(hrp, 14, witnessScript))
                         is OP_15 -> Either.Right(Bech32.encodeWitnessAddress(hrp, 15, witnessScript))
                         is OP_16 -> Either.Right(Bech32.encodeWitnessAddress(hrp, 16, witnessScript))
-                        else -> return Either.Left(BitcoinError.InvalidScript)
+                        else -> Either.Left(BitcoinError.InvalidScript)
                     }
                 }
 
-                else -> return Either.Left(BitcoinError.InvalidScript)
+                else -> Either.Left(BitcoinError.InvalidScript)
             }
         } catch (t: Throwable) {
             return Either.Left(BitcoinError.GenericError("", t))

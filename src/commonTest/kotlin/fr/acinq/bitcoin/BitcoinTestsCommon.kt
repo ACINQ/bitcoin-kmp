@@ -14,7 +14,6 @@ import kotlin.test.assertTrue
 class BitcoinTestsCommon {
     @Test
     fun `update lists`() {
-        assertEquals(listOf<Int>().updated(0, 1), listOf(1))
         assertEquals(listOf(5).updated(0, 1), listOf(1))
         val l = listOf(2, 3, 5, 7, 11, 13, 17)
         assertFails { l.updated(-1, 1) }
@@ -25,8 +24,6 @@ class BitcoinTestsCommon {
         assertEquals(l.updated(4, 1), listOf(2, 3, 5, 7, 1, 13, 17))
         assertEquals(l.updated(5, 1), listOf(2, 3, 5, 7, 11, 1, 17))
         assertEquals(l.updated(6, 1), listOf(2, 3, 5, 7, 11, 13, 1))
-        assertEquals(l.updated(7, 1), listOf(2, 3, 5, 7, 11, 13, 17, 1))
-        assertEquals(l.updated(42, 1), listOf(2, 3, 5, 7, 11, 13, 17, 1))
     }
 
     @Test

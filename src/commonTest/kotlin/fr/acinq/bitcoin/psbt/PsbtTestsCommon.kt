@@ -1157,7 +1157,7 @@ class PsbtTestsCommon {
         assertNotNull(psbt1)
         val finalTx1 = psbt1.finalizeWitnessInput(0, Script.witnessPay2anchor).flatMap { it.extract() }.right
         assertNotNull(finalTx1)
-        Transaction.correctlySpends(finalTx1, listOf(walletTx, txToBump), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        finalTx1.correctlySpends(listOf(walletTx, txToBump), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
 
         val psbt2 = Psbt(dummyTx)
             .updateWitnessInput(OutPoint(walletTx, 0), walletTx.txOut[0], null, Script.pay2pkh(walletPrivKey.publicKey()))
@@ -1168,7 +1168,7 @@ class PsbtTestsCommon {
         assertNotNull(psbt2)
         val finalTx2 = psbt2.finalizeWitnessInput(0, Script.witnessPay2anchor).flatMap { it.extract() }.right
         assertNotNull(finalTx2)
-        Transaction.correctlySpends(finalTx2, listOf(walletTx, txToBump), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        finalTx2.correctlySpends(listOf(walletTx, txToBump), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
 
         // When serializing PSBTs, Bitcoin Core skips empty witnesses instead of encoding explicitly an empty witness stack.
         // This means that it essentially reverts the finalization of the P2A output that we may have previously done.
@@ -1176,7 +1176,7 @@ class PsbtTestsCommon {
         listOf(psbt1, psbt2).forEach { psbt ->
             val finalTx = Psbt.read(Psbt.write(psbt)).right?.extract()?.right
             assertNotNull(finalTx)
-            Transaction.correctlySpends(finalTx, listOf(walletTx, txToBump), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+            finalTx.correctlySpends(listOf(walletTx, txToBump), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
         }
     }
 
@@ -1330,7 +1330,7 @@ class PsbtTestsCommon {
         assertEquals(Satoshi(15000000), psbt.computeFees())
 
         val signedTx = psbt.extract().right!!
-        Transaction.correctlySpends(signedTx, listOf(utxo1, utxo2), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        signedTx.correctlySpends(listOf(utxo1, utxo2), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
 
         // this attack can be detected if the full input tx is provided in the non-witness utxo field
         val psbt3 = Psbt(tx)
@@ -1422,7 +1422,7 @@ class PsbtTestsCommon {
             .flatMap { it.extract() }.right!!
 
         val spent = psbt.global.tx.txIn.mapIndexed { i, input -> input.outPoint to psbt.inputs[i].witnessUtxo!! }.toMap()
-        Transaction.correctlySpends(signedTx, spent, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        signedTx.correctlySpends(spent, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
     }
 
     @Test
@@ -1463,7 +1463,7 @@ class PsbtTestsCommon {
             .flatMap { it.extract() }.right!!
 
         val spent = psbt.global.tx.txIn.mapIndexed { i, input -> input.outPoint to psbt.inputs[i].witnessUtxo!! }.toMap()
-        Transaction.correctlySpends(signedTx, spent, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        signedTx.correctlySpends(spent, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
     }
 
     @Test
@@ -1529,7 +1529,7 @@ class PsbtTestsCommon {
             .flatMap { it.sign(p2pkhPriv, 3) }
             .flatMap { it.psbt.finalizeNonWitnessInput(3, listOf(OP_PUSHDATA(it.sig), OP_PUSHDATA(p2pkhPriv.publicKey()))) }
         val extracted = signed.right!!.extract()
-        Transaction.correctlySpends(extracted.right!!, utxos, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        extracted.right!!.correctlySpends(utxos, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
     }
 
     @Test
@@ -1603,7 +1603,7 @@ class PsbtTestsCommon {
         val witness = Script.witnessMultiSigMofN(listOf(victimPubKey, attackerPubKey), listOf(extractedSig))
         val finalTx = stealTx.updateWitness(0, ScriptWitness(witness.stack))
         assertFails {
-            Transaction.correctlySpends(finalTx, listOf(p2wshTx), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+            finalTx.correctlySpends(listOf(p2wshTx), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
         }
     }
 
@@ -1732,7 +1732,7 @@ class PsbtTestsCommon {
         val signedTx = signed.psbt
             .finalizeWitnessInput(0, ScriptWitness(listOf(signed.sig)))
             .flatMap { it.extract() }.right!!
-        Transaction.correctlySpends(signedTx, mapOf(OutPoint(utxo, 0) to utxo.txOut[0]), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        signedTx.correctlySpends(mapOf(OutPoint(utxo, 0) to utxo.txOut[0]), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
     }
 
     @Test

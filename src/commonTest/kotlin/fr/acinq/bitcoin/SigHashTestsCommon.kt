@@ -43,26 +43,26 @@ class SighashSpec {
         // add an input
         val tx1 = run {
             val tmp = tx.addInput(TxIn(OutPoint(previousTx[0], 0), sequence = 0xFFFFFFFFL))
-            val sig = Transaction.signInput(tmp, 0, Script.pay2pkh(publicKeys[0]), SIGHASH_ALL or SIGHASH_ANYONECANPAY, previousTx[0].txOut[0].amount, SigVersion.SIGVERSION_BASE, privateKeys[0])
+            val sig = tmp.signInput(0, Script.pay2pkh(publicKeys[0]), SIGHASH_ALL or SIGHASH_ANYONECANPAY, previousTx[0].txOut[0].amount, SigVersion.SIGVERSION_BASE, privateKeys[0])
             tmp.updateSigScript(0, listOf(OP_PUSHDATA(sig), OP_PUSHDATA(publicKeys[0])))
         }
 
-        Transaction.correctlySpends(tx1, previousTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        tx1.correctlySpends(previousTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
 
         // add another input: the first input's sig si still valid !
         val tx2 = run {
             val tmp = tx1.addInput(TxIn(OutPoint(previousTx[1], 0), sequence = 0xFFFFFFFFL))
-            val sig = Transaction.signInput(tmp, 1, Script.pay2pkh(publicKeys[1]), SIGHASH_ALL or SIGHASH_ANYONECANPAY, previousTx[1].txOut[0].amount, SigVersion.SIGVERSION_BASE, privateKeys[1])
+            val sig = tmp.signInput(1, Script.pay2pkh(publicKeys[1]), SIGHASH_ALL or SIGHASH_ANYONECANPAY, previousTx[1].txOut[0].amount, SigVersion.SIGVERSION_BASE, privateKeys[1])
             tmp.updateSigScript(1, listOf(OP_PUSHDATA(sig), OP_PUSHDATA(publicKeys[1])))
         }
 
-        Transaction.correctlySpends(tx2, previousTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        tx2.correctlySpends(previousTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
 
         // but I cannot change the tx output
         val tx3 = tx2.copy(txOut = tx2.txOut.updated(0, tx2.txOut[0].copy(amount = 4_000_000.sat())))
 
         assertFails {
-            Transaction.correctlySpends(tx3, previousTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+            tx3.correctlySpends(previousTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
         }
     }
 
@@ -86,25 +86,25 @@ class SighashSpec {
         // add an input
         val tx1 = run {
             val tmp = tx.addInput(TxIn(OutPoint(previousTx[0], 0), sequence = 0xFFFFFFFFL))
-            val sig = Transaction.signInput(tmp, 0, Script.pay2pkh(publicKeys[0]), SIGHASH_ALL or SIGHASH_ANYONECANPAY, previousTx[0].txOut[0].amount, SigVersion.SIGVERSION_WITNESS_V0, privateKeys[0])
+            val sig = tmp.signInput(0, Script.pay2pkh(publicKeys[0]), SIGHASH_ALL or SIGHASH_ANYONECANPAY, previousTx[0].txOut[0].amount, SigVersion.SIGVERSION_WITNESS_V0, privateKeys[0])
             tmp.updateWitness(0, ScriptWitness(listOf(sig.byteVector(), publicKeys[0].value)))
         }
 
-        Transaction.correctlySpends(tx1, previousTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        tx1.correctlySpends(previousTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
 
         // add another input: the first input's sig si still valid !
         val tx2 = run {
             val tmp = tx1.addInput(TxIn(OutPoint(previousTx[1], 0), sequence = 0xFFFFFFFFL))
-            val sig = Transaction.signInput(tmp, 1, Script.pay2pkh(publicKeys[1]), SIGHASH_ALL or SIGHASH_ANYONECANPAY, previousTx[1].txOut[0].amount, SigVersion.SIGVERSION_WITNESS_V0, privateKeys[1])
+            val sig = tmp.signInput(1, Script.pay2pkh(publicKeys[1]), SIGHASH_ALL or SIGHASH_ANYONECANPAY, previousTx[1].txOut[0].amount, SigVersion.SIGVERSION_WITNESS_V0, privateKeys[1])
             tmp.updateWitness(1, ScriptWitness(listOf(sig.byteVector(), publicKeys[1].value)))
         }
 
-        Transaction.correctlySpends(tx2, previousTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        tx2.correctlySpends(previousTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
 
         // but I cannot change the tx output
         val tx3 = tx2.copy(txOut = tx2.txOut.updated(0, tx2.txOut[0].copy(amount = 4_000_000.sat())))
         assertFails {
-            Transaction.correctlySpends(tx3, previousTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+            tx3.correctlySpends(previousTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
         }
     }
 

@@ -38,7 +38,7 @@ class SigHashTestsCommon {
             val hashType = it[3].jsonPrimitive.int
             val signatureHash = it[4].jsonPrimitive.content
             val tx = Transaction.read(rawTx)
-            val hash = Transaction.hashForSigning(tx, inputIndex, Hex.decode(script), hashType)
+            val hash = tx.hashForSigning(inputIndex, Hex.decode(script), hashType)
             assertEquals(signatureHash, Hex.encode(hash.reversed().toByteArray()))
         }
     }

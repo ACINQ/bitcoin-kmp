@@ -395,16 +395,20 @@ public object Musig2 {
      * @param scriptTree tapscript tree of the transaction's input, if it has script paths.
      */
     @JvmStatic
-    public fun taprootSession(tx: Transaction, inputIndex: Int, inputs: List<TxOut>, publicKeys: List<PublicKey>, publicNonces: List<IndividualNonce>, scriptTree: ScriptTree?): Either<Throwable, Session> {
+    public fun taprootSession(tx: Transaction, inputIndex: Int, inputs: SpentOutputs, publicKeys: List<PublicKey>, publicNonces: List<IndividualNonce>, scriptTree: ScriptTree?): Either<Throwable, Session> {
         return IndividualNonce.aggregate(publicNonces).flatMap { aggregateNonce ->
             val (aggregatePublicKey, keyAggCache) = KeyAggCache.create(publicKeys)
             val tweak = aggregatePublicKey.tweak(scriptTree?.hash()?.let { Crypto.TaprootTweak.ScriptPathTweak(it) } ?: Crypto.TaprootTweak.KeyPathTweak)
             keyAggCache.tweak(tweak, isXonly = true).map { tweakedKeyAggCache ->
-                val txHash = Transaction.hashForSigningTaprootKeyPath(tx, inputIndex, inputs, SigHash.SIGHASH_DEFAULT)
+                val txHash = tx.hashForSigningTaprootKeyPath(inputIndex, inputs, SigHash.SIGHASH_DEFAULT)
                 Session.create(aggregateNonce, txHash, tweakedKeyAggCache.first)
             }
         }
     }
+
+    @JvmStatic
+    public fun taprootSession(tx: Transaction, inputIndex: Int, inputs: List<TxOut>, publicKeys: List<PublicKey>, publicNonces: List<IndividualNonce>, scriptTree: ScriptTree?): Either<Throwable, Session>
+        = taprootSession(tx, inputIndex, SpentOutputs(inputs), publicKeys, publicNonces, scriptTree)
 
     /**
      * Create a partial musig2 signature for the given taproot input key path.
@@ -424,7 +428,7 @@ public object Musig2 {
         privateKey: PrivateKey,
         tx: Transaction,
         inputIndex: Int,
-        inputs: List<TxOut>,
+        inputs: SpentOutputs,
         publicKeys: List<PublicKey>,
         secretNonce: SecretNonce,
         publicNonces: List<IndividualNonce>,
@@ -432,6 +436,18 @@ public object Musig2 {
     ): Either<Throwable, ByteVector32> {
         return taprootSession(tx, inputIndex, inputs, publicKeys, publicNonces, scriptTree).flatMap { it.sign(secretNonce, privateKey) }
     }
+
+    @JvmStatic
+    public fun signTaprootInput(
+        privateKey: PrivateKey,
+        tx: Transaction,
+        inputIndex: Int,
+        inputs: List<TxOut>,
+        publicKeys: List<PublicKey>,
+        secretNonce: SecretNonce,
+        publicNonces: List<IndividualNonce>,
+        scriptTree: ScriptTree?
+    ): Either<Throwable, ByteVector32> = signTaprootInput(privateKey, tx, inputIndex, SpentOutputs(inputs), publicKeys, secretNonce, publicNonces, scriptTree)
 
     /**
      * Verify a partial musig2 signature.
@@ -454,7 +470,7 @@ public object Musig2 {
         publicKey: PublicKey,
         tx: Transaction,
         inputIndex: Int,
-        inputs: List<TxOut>,
+        inputs: SpentOutputs,
         publicKeys: List<PublicKey>,
         publicNonces: List<IndividualNonce>,
         scriptTree: ScriptTree?
@@ -462,6 +478,19 @@ public object Musig2 {
         val session = taprootSession(tx, inputIndex, inputs, publicKeys, publicNonces, scriptTree)
         return session.map { it.verify(partialSig, nonce, publicKey) }.getOrElse { false }
     }
+
+    @JvmStatic
+    public fun verify(
+        partialSig: ByteVector32,
+        nonce: IndividualNonce,
+        publicKey: PublicKey,
+        tx: Transaction,
+        inputIndex: Int,
+        inputs: List<TxOut>,
+        publicKeys: List<PublicKey>,
+        publicNonces: List<IndividualNonce>,
+        scriptTree: ScriptTree?
+    ): Boolean  = verify(partialSig, nonce, publicKey, tx, inputIndex, SpentOutputs(inputs), publicKeys, publicNonces, scriptTree)
 
     /**
      * Aggregate partial musig2 signatures into a valid schnorr signature for the given taproot input key path.
@@ -479,7 +508,7 @@ public object Musig2 {
         partialSigs: List<ByteVector32>,
         tx: Transaction,
         inputIndex: Int,
-        inputs: List<TxOut>,
+        inputs: SpentOutputs,
         publicKeys: List<PublicKey>,
         publicNonces: List<IndividualNonce>,
         scriptTree: ScriptTree?
@@ -487,4 +516,14 @@ public object Musig2 {
         return taprootSession(tx, inputIndex, inputs, publicKeys, publicNonces, scriptTree).flatMap { it.aggregateSigs(partialSigs) }
     }
 
+    @JvmStatic
+    public fun aggregateTaprootSignatures(
+        partialSigs: List<ByteVector32>,
+        tx: Transaction,
+        inputIndex: Int,
+        inputs: List<TxOut>,
+        publicKeys: List<PublicKey>,
+        publicNonces: List<IndividualNonce>,
+        scriptTree: ScriptTree?
+    ): Either<Throwable, ByteVector64> = aggregateTaprootSignatures(partialSigs, tx, inputIndex, SpentOutputs(inputs), publicKeys, publicNonces, scriptTree)
 }

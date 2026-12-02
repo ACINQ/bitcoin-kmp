@@ -394,11 +394,7 @@ public data class Transaction(
 
     public fun updateWitnesses(witnesses: List<ScriptWitness>): Transaction {
         require(witnesses.count() == txIn.count())
-        var tx = this
-        for (i in 0..txIn.lastIndex) {
-            tx = tx.updateWitness(i, witnesses[i])
-        }
-        return tx
+        return this.copy(txIn = txIn.zip(witnesses) { input, w -> input.copy(witness = w) })
     }
 
     public fun updateInputs(inputs: List<TxIn>): Transaction = this.copy(txIn = inputs)

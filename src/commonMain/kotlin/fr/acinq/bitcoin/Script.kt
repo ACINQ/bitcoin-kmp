@@ -310,7 +310,7 @@ public object Script {
         script.size != 2 -> false
         !setOf(OP_0, OP_1, OP_2, OP_3, OP_4, OP_5, OP_6, OP_7, OP_8, OP_9, OP_10, OP_11, OP_12, OP_13, OP_14, OP_15, OP_16).contains(script[0]) -> false
         else -> when (val program = script[1]) {
-            is OP_PUSHDATA -> program.data.size() in 2..40
+            is OP_PUSHDATA -> program.opCode == program.data.size() && program.data.size() in 2..40
             else -> false
         }
     }
@@ -335,16 +335,10 @@ public object Script {
     }
 
     @JvmStatic
-    public fun pushSize(op: ScriptElt): Int? = when (op) {
-        is OP_PUSHDATA -> op.data.size()
-        else -> null
-    }
-
-    @JvmStatic
     public fun getWitnessVersion(script: List<ScriptElt>): Int? = when {
         script.size != 2 -> null
-        script[0] == OP_0 && (script[1].isPush(20) || script[1].isPush(32)) -> 0
-        simpleValue(script[0]) in 1..16 && pushSize(script[1]) in 2..40 -> simpleValue(script[0]).toInt()
+        script[0] == OP_0 && (script[1].pushSize() == 20 || script[1].pushSize() == 32) -> 0
+        isSimpleValue(script[0]) && simpleValue(script[0]) in 1..16 && script[1].let { it is OP_PUSHDATA && it.opCode == it.data.size() && it.data.size() in 2..40 } -> simpleValue(script[0]).toInt()
         else -> null
     }
 
@@ -384,7 +378,7 @@ public object Script {
     @JvmStatic
     public fun isPay2pkh(script: List<ScriptElt>): Boolean {
         return when {
-            script.size == 5 && script[0] == OP_DUP && script[1] == OP_HASH160 && script[2].isPush(20) && script[3] == OP_EQUALVERIFY && script[4] == OP_CHECKSIG -> true
+            script.size == 5 && script[0] == OP_DUP && script[1] == OP_HASH160 && script[2].pushSize() == 20 && script[3] == OP_EQUALVERIFY && script[4] == OP_CHECKSIG -> true
             else -> false
         }
     }
@@ -397,7 +391,7 @@ public object Script {
     @JvmStatic
     public fun isPay2sh(script: List<ScriptElt>): Boolean {
         return when {
-            script.size == 3 && script[0] == OP_HASH160 && script[1].isPush(20) && script[2] == OP_EQUAL -> true
+            script.size == 3 && script[0] == OP_HASH160 && script[1].pushSize() == 20 && script[2] == OP_EQUAL -> true
             else -> false
         }
     }
@@ -408,7 +402,7 @@ public object Script {
     @JvmStatic
     public fun isPay2wpkh(script: List<ScriptElt>): Boolean {
         return when {
-            script.size == 2 && script[0] == OP_0 && script[1].isPush(20) -> true
+            script.size == 2 && script[0] == OP_0 && script[1].pushSize() == 20 -> true
             else -> false
         }
     }
@@ -420,7 +414,7 @@ public object Script {
     @JvmStatic
     public fun isPay2wsh(script: List<ScriptElt>): Boolean {
         return when {
-            script.size == 2 && script[0] == OP_0 && script[1].isPush(32) -> true
+            script.size == 2 && script[0] == OP_0 && script[1].pushSize() == 32 -> true
             else -> false
         }
     }
@@ -432,7 +426,7 @@ public object Script {
     @JvmStatic
     public fun isPay2tr(script: List<ScriptElt>): Boolean {
         return when {
-            script.size == 2 && script[0] == OP_1 && script[1].isPush(32) -> true
+            script.size == 2 && script[0] == OP_1 && script[1].pushSize() == 32 -> true
             else -> false
         }
     }
@@ -462,7 +456,7 @@ public object Script {
     }
 
     @JvmStatic
-    public fun pay2trOutputKey(script: ByteArray): XonlyPublicKey? = pay2trOutputKey(parse(script))
+    public fun pay2trOutputKey(script: ByteArray): XonlyPublicKey? = runCatching { parse(script) }.map { pay2trOutputKey(it) }.getOrNull()
 
     @JvmStatic
     public fun pay2trOutputKey(script: ByteVector): XonlyPublicKey? = pay2trOutputKey(script.toByteArray())
@@ -1402,7 +1396,7 @@ public object Script {
                         stack.add(0, stack[n])
                     }
 
-                    op is OP_PUSHDATA && ((scriptFlag and ScriptFlags.SCRIPT_VERIFY_MINIMALDATA) != 0) && !OP_PUSHDATA.isMinimal(op.data.toByteArray(), op.code) -> throw RuntimeException("not minimal push")
+                    op is OP_PUSHDATA && ((scriptFlag and ScriptFlags.SCRIPT_VERIFY_MINIMALDATA) != 0) && !OP_PUSHDATA.isMinimal(op.data, op.code) -> throw RuntimeException("not minimal push")
                     op is OP_PUSHDATA -> stack.add(0, op.data)
 
                     op == OP_ROLL && stack.isEmpty() -> throw RuntimeException("Cannot perform OP_ROLL on an empty stack")

@@ -22,26 +22,12 @@ import kotlin.jvm.JvmStatic
 public sealed class ScriptElt {
     public abstract val code: Int
 
-    public fun isPush(size: Int): Boolean = isPush(this, size)
-
-    public fun isPush(): Boolean = isPush(this)
-
-    public companion object {
-        @JvmStatic
-        public fun isPush(op: ScriptElt): Boolean {
-            return when {
-                op is OP_PUSHDATA -> true
-                else -> false
-            }
-        }
-
-        @JvmStatic
-        public fun isPush(op: ScriptElt, size: Int): Boolean {
-            return when {
-                op is OP_PUSHDATA && op.data.size() == size -> true
-                else -> false
-            }
-        }
+    /**
+     * @return the pushed item size, only for a minimal OP_PUSHDATA push
+     */
+    public fun pushSize(): Int? = when {
+        this is OP_PUSHDATA && OP_PUSHDATA.isMinimal(this.data, this.opCode) -> this.data.size()
+        else -> null
     }
 }
 
@@ -414,15 +400,15 @@ public data class OP_PUSHDATA(@JvmField val data: ByteVector, @JvmField val opCo
         }
 
         @JvmStatic
-        public fun isMinimal(data: ByteArray, code: Int): Boolean {
+        public fun isMinimal(data: ByteVector, code: Int): Boolean {
             require(code >= 0 && code <= OP_PUSHDATA4.code)
             return when {
                 data.isEmpty() -> code == OP_0.code
-                data.size == 1 && data[0] >= 1 && data[0] <= 16 -> false
-                data.size == 1 && data[0] == 0x81.toByte() -> false
-                data.size <= 75 -> code == data.size
-                data.size <= 255 -> code == OP_PUSHDATA1.code
-                data.size <= 65535 -> code == OP_PUSHDATA2.code
+                data.size() == 1 && data[0] >= 1 && data[0] <= 16 -> false
+                data.size() == 1 && data[0] == 0x81.toByte() -> false
+                data.size() <= 75 -> code == data.size()
+                data.size() <= 255 -> code == OP_PUSHDATA1.code
+                data.size() <= 65535 -> code == OP_PUSHDATA2.code
                 else -> true
             }
         }

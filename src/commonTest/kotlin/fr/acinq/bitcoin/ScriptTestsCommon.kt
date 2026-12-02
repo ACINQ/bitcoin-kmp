@@ -132,12 +132,23 @@ class ScriptTestsCommon {
         assertFalse(Script.isPay2Anchor(p2a + OP_NOP.code.toByte()))
         assertFalse(Script.isPay2Anchor(ByteArray(0)))
 
-        // The List<ScriptElt> overloads are more lenient and accept non-canonical pushes.
-        assertTrue(Script.isPay2pkh(Script.parse(nonCanonical(p2pkh, pushIndex = 2))))
-        assertTrue(Script.isPay2sh(Script.parse(nonCanonical(p2sh))))
-        assertTrue(Script.isPay2wpkh(Script.parse(nonCanonical(p2wpkh))))
-        assertTrue(Script.isPay2wsh(Script.parse(nonCanonical(p2wsh))))
-        assertTrue(Script.isPay2tr(Script.parse(nonCanonical(p2tr))))
+        // reject non-canonical pushes.
+        assertFalse(Script.isPay2pkh(Script.parse(nonCanonical(p2pkh, pushIndex = 2))))
+        assertFalse(Script.isPay2sh(Script.parse(nonCanonical(p2sh))))
+        assertFalse(Script.isPay2wpkh(Script.parse(nonCanonical(p2wpkh))))
+        assertFalse(Script.isPay2wsh(Script.parse(nonCanonical(p2wsh))))
+        assertFalse(Script.isPay2tr(Script.parse(nonCanonical(p2tr))))
+    }
+
+    @Test
+    fun `Do not throw on malformed or unusual scripts`()  {
+        listOf("bb", "fe", "1400", "4c", "4d01", "6a04deadbeef", "").forEach {
+            val script = Hex.decode(it)
+            assertFalse(Script.isNativeWitnessScript(script.byteVector()), it)
+            assertNull(Script.getWitnessVersion(script.byteVector()), it)
+            assertNull(Script.pay2trOutputKey(script.byteVector()), it)
+            assertTrue(Bitcoin.addressFromPublicKeyScript (Block.LivenetGenesisBlock.hash, script).isLeft, it)
+        }
     }
 
     @Test

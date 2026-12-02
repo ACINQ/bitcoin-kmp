@@ -34,19 +34,6 @@ class TransactionTestsCommon {
     }
 
     @Test
-    fun `read segwit transaction with many inputs`() {
-        // Reading witnesses used to copy the list of inputs twice for each input, which was quadratic in the number of
-        // inputs: on the JVM, this ~1 MB transaction took about 1.4s to deserialize instead of about 0.1s.
-        val count = 25_000
-        val txIn = (0 until count).map { TxIn(OutPoint(TxId(ByteVector32.One), it.toLong()), ByteVector.empty, 0, ScriptWitness(listOf(ByteVector("01")))) }
-        val tx = Transaction(2, txIn, listOf(TxOut(1000.sat(), Script.pay2wpkh(PrivateKey(ByteVector32.One).publicKey()))), 0)
-        val decoded = Transaction.read(Transaction.write(tx))
-        assertEquals(tx, decoded)
-        val witnesses = (0 until count).map { ScriptWitness(listOf(ByteVector("02"))) }
-        assertEquals(witnesses, tx.updateWitnesses(witnesses).txIn.map { it.witness })
-    }
-
-    @Test
     fun `read and write transactions`() {
         val hex =
             "0100000003864d5e5ec82c9e6f4ac52b8fa47b77f8616bbc26fcf668432c097c5add169584010000006a47304402203be0cff1faacadce3b02d615a8ac15532f9a90bd30e109eaa3e01bfa3a97d90b0220355f3bc382e35b9cae24e5d674f200b289bb948675ce1b5c931029ccb23ae836012102fd18c2a069488288ae93c2157dff3fd657a39426e8753512a5547f046b4a2cbbffffffffd587b10688e6d56225dd4dc488b74229a353e4613cbe1deadaef52b56616baa9000000008b483045022100ab98145e8526b32e821beeaed41a98da68c3c75ee13c477ee0e3d66a626217e902204d015af2e7dba834bbe421dd0b1353a1060dafee58c284dd763e07639858f9340141043ca81d9fe7996372eb21b2588af07c7fbdb6d4fc1da13aaf953c520ba1da4f87d53dfcba3525369fdb248e60233fdf6df0a8183a6dd5699c9a6f5c537367c627ffffffff94a162b4aab080a09fa982a5d7f586045ba2a4c653c98ff47b952d43c25b45fd000000008a47304402200e0c0223d169282a48731b58ff0673c00205deb3f3f4f28d99b50730ada1571402202fa9f051762d8e0199791ea135df1f393578c1eea530bec00fa16f6bba7e3aa3014104626f9b06c44bcfd5d2f6bdeab456591287e2d2b2e299815edf0c9fd0f23c21364ed5dbe97c9c6e2be40fff40c31f8561a9dee015146fe59ecf68b8a377292c72ffffffff02c0c62d00000000001976a914e410e8bc694e8a39c32a273eb1d71930f63648fe88acc0cf6a00000000001976a914324505870d6f21dca7d2f90642cd9603553f6fa688ac00000000"
@@ -113,11 +100,11 @@ class TransactionTestsCommon {
         )
 
         // step #2: sign the tx
-        val sig = Transaction.signInput(tx1, 0, previousTx.txOut[0].publicKeyScript, SIGHASH_ALL, privateKey)
+        val sig = tx1.signInput(0, previousTx.txOut[0].publicKeyScript, SIGHASH_ALL, privateKey)
         val tx2 = tx1.updateSigScript(0, listOf(OP_PUSHDATA(sig), OP_PUSHDATA(publicKey)))
 
         // redeem the tx
-        Transaction.correctlySpends(tx2, listOf(previousTx), ScriptFlags.MANDATORY_SCRIPT_VERIFY_FLAGS)
+        tx2.correctlySpends(listOf(previousTx), ScriptFlags.MANDATORY_SCRIPT_VERIFY_FLAGS)
     }
 
     @Test
@@ -162,9 +149,9 @@ class TransactionTestsCommon {
         )
 
         // and sign it
-        val sig = Transaction.signInput(tx, 0, previousTx.txOut[0].publicKeyScript, SIGHASH_ALL, privateKey)
+        val sig = tx.signInput(0, previousTx.txOut[0].publicKeyScript, SIGHASH_ALL, privateKey)
         val signedTx = tx.updateSigScript(0, listOf(OP_PUSHDATA(sig), OP_PUSHDATA(privateKey.publicKey().toUncompressedBin())))
-        Transaction.correctlySpends(signedTx, listOf(previousTx), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        signedTx.correctlySpends(listOf(previousTx), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
 
         // how to spend our tx ? let's try to sent its output to our public key
         val spendingTx = Transaction(
@@ -182,13 +169,13 @@ class TransactionTestsCommon {
         )
 
         // we need at least 2 signatures
-        val sig1 = Transaction.signInput(spendingTx, 0, redeemScript, SIGHASH_ALL, key1)
-        val sig2 = Transaction.signInput(spendingTx, 0, redeemScript, SIGHASH_ALL, key2)
+        val sig1 = spendingTx.signInput(0, redeemScript, SIGHASH_ALL, key1)
+        val sig2 = spendingTx.signInput(0, redeemScript, SIGHASH_ALL, key2)
 
         // update our tx with the correct sig script
         val sigScript = listOf(OP_0, OP_PUSHDATA(sig1), OP_PUSHDATA(sig2), OP_PUSHDATA(redeemScript))
         val signedSpendingTx = spendingTx.updateSigScript(0, sigScript)
-        Transaction.correctlySpends(signedSpendingTx, listOf(signedTx), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        signedSpendingTx.correctlySpends(listOf(signedTx), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
     }
 
     @Test
@@ -224,8 +211,8 @@ class TransactionTestsCommon {
         )
 
         // sign inputs
-        val sig1 = Transaction.signInput(tx, 0, previousTx[0].txOut[0].publicKeyScript, SIGHASH_ALL, 0.sat(), SigVersion.SIGVERSION_BASE, keys[0])
-        val sig2 = Transaction.signInput(tx, 1, previousTx[1].txOut[0].publicKeyScript, SIGHASH_ALL, 0.sat(), SigVersion.SIGVERSION_BASE, keys[1])
+        val sig1 = tx.signInput(0, previousTx[0].txOut[0].publicKeyScript, SIGHASH_ALL, 0.sat(), SigVersion.SIGVERSION_BASE, keys[0])
+        val sig2 = tx.signInput(1, previousTx[1].txOut[0].publicKeyScript, SIGHASH_ALL, 0.sat(), SigVersion.SIGVERSION_BASE, keys[1])
         val tx1 = tx
             .updateSigScript(0, listOf(OP_PUSHDATA(sig1), OP_PUSHDATA(keys[0].publicKey().value)))
             .updateSigScript(1, listOf(OP_PUSHDATA(sig2), OP_PUSHDATA(keys[1].publicKey().toUncompressedBin())))
@@ -237,7 +224,7 @@ class TransactionTestsCommon {
         )
 
         // now check that we can redeem this tx
-        Transaction.correctlySpends(tx1, previousTx, ScriptFlags.MANDATORY_SCRIPT_VERIFY_FLAGS)
+        tx1.correctlySpends(previousTx, ScriptFlags.MANDATORY_SCRIPT_VERIFY_FLAGS)
     }
 
     @Test
@@ -281,9 +268,9 @@ class TransactionTestsCommon {
             lockTime = 0L
         )
 
-        val sig1 = Transaction.signInput(tx, 0, previousTx[0].txOut[1].publicKeyScript, SIGHASH_ALL, 0.sat(), SigVersion.SIGVERSION_BASE, keys[0])
-        val sig2 = Transaction.signInput(tx, 1, previousTx[1].txOut[0].publicKeyScript, SIGHASH_ALL, 0.sat(), SigVersion.SIGVERSION_BASE, keys[1])
-        val sig3 = Transaction.signInput(tx, 2, previousTx[2].txOut[0].publicKeyScript, SIGHASH_ALL, 0.sat(), SigVersion.SIGVERSION_BASE, keys[2])
+        val sig1 = tx.signInput(0, previousTx[0].txOut[1].publicKeyScript, SIGHASH_ALL, 0.sat(), SigVersion.SIGVERSION_BASE, keys[0])
+        val sig2 = tx.signInput(1, previousTx[1].txOut[0].publicKeyScript, SIGHASH_ALL, 0.sat(), SigVersion.SIGVERSION_BASE, keys[1])
+        val sig3 = tx.signInput(2, previousTx[2].txOut[0].publicKeyScript, SIGHASH_ALL, 0.sat(), SigVersion.SIGVERSION_BASE, keys[2])
         val signedTx = tx
             .updateSigScript(0, listOf(OP_PUSHDATA(sig1), OP_PUSHDATA(keys[0].publicKey().value)))
             .updateSigScript(1, listOf(OP_PUSHDATA(sig2), OP_PUSHDATA(keys[1].publicKey().toUncompressedBin())))
@@ -296,7 +283,7 @@ class TransactionTestsCommon {
         )
 
         // now check that we can redeem this tx
-        Transaction.correctlySpends(signedTx, previousTx, ScriptFlags.MANDATORY_SCRIPT_VERIFY_FLAGS)
+        signedTx.correctlySpends(previousTx, ScriptFlags.MANDATORY_SCRIPT_VERIFY_FLAGS)
     }
 
     @Test

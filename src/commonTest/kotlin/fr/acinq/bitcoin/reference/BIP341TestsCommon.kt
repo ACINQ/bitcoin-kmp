@@ -45,7 +45,7 @@ class BIP341TestsCommon {
             assertEquals(hashSequences, Hex.encode(rawUnsignedTx.sequencesSha256))
 
             val previousOutputs = (fullySignedTx.txIn.map { it.outPoint }).zip(utxosSpent).toMap()
-            Transaction.correctlySpends(fullySignedTx, previousOutputs, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+            fullySignedTx.correctlySpends(previousOutputs, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
 
             it.jsonObject["inputSpending"]!!.jsonArray.forEach {
                 val given = it.jsonObject["given"]!!.jsonObject
@@ -64,7 +64,7 @@ class BIP341TestsCommon {
                 val tweakedPrivateKey = internalPrivkey.tweak(tweak)
                 assertEquals(ByteVector32(intermediary["tweakedPrivkey"]!!.jsonPrimitive.content), tweakedPrivateKey.value)
 
-                val hash = Transaction.hashForSigningTaprootKeyPath(rawUnsignedTx, txinIndex, utxosSpent, hashType)
+                val hash = rawUnsignedTx.hashForSigningTaprootKeyPath(txinIndex, SpentOutputs(utxosSpent), hashType)
                 assertEquals(ByteVector32(intermediary["sigHash"]!!.jsonPrimitive.content), hash)
 
                 val sig = Crypto.signSchnorr(hash, internalPrivkey, taprootTweak)

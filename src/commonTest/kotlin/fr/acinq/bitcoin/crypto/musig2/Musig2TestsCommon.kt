@@ -321,11 +321,11 @@ class Musig2TestsCommon {
         val bobNonce = Musig2.generateNonce(Random.nextBytes(32).byteVector32(), Either.Left(bobPrivKey), listOf(alicePubKey, bobPubKey), null, null)
         val publicNonces = listOf(aliceNonce.second, bobNonce.second)
 
-        val firstSig = Musig2.signTaprootInput(alicePrivKey, spendingTx, 0, listOf(tx.txOut[0]), listOf(alicePubKey, bobPubKey), aliceNonce.first, publicNonces, scriptTree = null)
+        val firstSig = Musig2.signTaprootInput(alicePrivKey, spendingTx, 0, SpentOutputs(listOf(tx.txOut[0])), listOf(alicePubKey, bobPubKey), aliceNonce.first, publicNonces, scriptTree = null)
         assertNotNull(firstSig.right)
 
         val error = assertIs<IllegalStateException>(
-            Musig2.signTaprootInput(alicePrivKey, spendingTx, 0, listOf(tx.txOut[0]), listOf(alicePubKey, bobPubKey), aliceNonce.first, publicNonces, scriptTree = null).left
+            Musig2.signTaprootInput(alicePrivKey, spendingTx, 0, SpentOutputs(listOf(tx.txOut[0])), listOf(alicePubKey, bobPubKey), aliceNonce.first, publicNonces, scriptTree = null).left
         )
         assertEquals("secret nonce has already been used", error.message)
     }
@@ -394,21 +394,22 @@ class Musig2TestsCommon {
         // Once they have each other's public nonce, they can produce partial signatures.
         val publicNonces = listOf(aliceNonce.second, bobNonce.second)
 
-        val aliceSig = Musig2.signTaprootInput(alicePrivKey, spendingTx, 0, listOf(tx.txOut[0]), listOf(alicePubKey, bobPubKey), aliceNonce.first, publicNonces, scriptTree = null).right
+        val spentOutputs = SpentOutputs(listOf(tx.txOut[0]))
+        val aliceSig = Musig2.signTaprootInput(alicePrivKey, spendingTx, 0, spentOutputs, listOf(alicePubKey, bobPubKey), aliceNonce.first, publicNonces, scriptTree = null).right
         assertNotNull(aliceSig)
-        assertTrue(Musig2.verify(aliceSig, aliceNonce.second, alicePubKey, spendingTx, 0, listOf(tx.txOut[0]), listOf(alicePubKey, bobPubKey), publicNonces, scriptTree = null))
+        assertTrue(Musig2.verify(aliceSig, aliceNonce.second, alicePubKey, spendingTx, 0, spentOutputs, listOf(alicePubKey, bobPubKey), publicNonces, scriptTree = null))
 
-        val bobSig = Musig2.signTaprootInput(bobPrivKey, spendingTx, 0, listOf(tx.txOut[0]), listOf(alicePubKey, bobPubKey), bobNonce.first, publicNonces, scriptTree = null).right
+        val bobSig = Musig2.signTaprootInput(bobPrivKey, spendingTx, 0, spentOutputs, listOf(alicePubKey, bobPubKey), bobNonce.first, publicNonces, scriptTree = null).right
         assertNotNull(bobSig)
-        assertTrue(Musig2.verify(bobSig, bobNonce.second, bobPubKey, spendingTx, 0, listOf(tx.txOut[0]), listOf(alicePubKey, bobPubKey), publicNonces, scriptTree = null))
+        assertTrue(Musig2.verify(bobSig, bobNonce.second, bobPubKey, spendingTx, 0, spentOutputs, listOf(alicePubKey, bobPubKey), publicNonces, scriptTree = null))
 
         // Once they have each other's partial signature, they can aggregate them into a valid signature.
-        val aggregateSig = Musig2.aggregateTaprootSignatures(listOf(aliceSig, bobSig), spendingTx, 0, listOf(tx.txOut[0]), listOf(alicePubKey, bobPubKey), publicNonces, scriptTree = null).right
+        val aggregateSig = Musig2.aggregateTaprootSignatures(listOf(aliceSig, bobSig), spendingTx, 0, spentOutputs, listOf(alicePubKey, bobPubKey), publicNonces, scriptTree = null).right
         assertNotNull(aggregateSig)
 
         // This tx looks like any other tx that spends a p2tr output, with a single signature.
         val signedSpendingTx = spendingTx.updateWitness(0, Script.witnessKeyPathPay2tr(aggregateSig))
-        Transaction.correctlySpends(signedSpendingTx, tx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        signedSpendingTx.correctlySpends(tx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
     }
 
     @Test
@@ -428,21 +429,22 @@ class Musig2TestsCommon {
         val bobNonce = Musig2.generateNonce(Random.nextBytes(32).byteVector32(), Either.Left(bobPrivKey), listOf(alicePubKey, bobPubKey), null, null)
         val publicNonces = listOf(aliceNonce.second, bobNonce.second)
 
-        val aliceSig = Musig2.signTaprootInput(alicePrivKey, spendingTx, 0, listOf(tx.txOut[0]), listOf(alicePubKey, bobPubKey), aliceNonce.first, publicNonces, scriptTree = null).right
+        val spentOutputs = SpentOutputs(listOf(tx.txOut[0]))
+        val aliceSig = Musig2.signTaprootInput(alicePrivKey, spendingTx, 0, spentOutputs, listOf(alicePubKey, bobPubKey), aliceNonce.first, publicNonces, scriptTree = null).right
         require(aliceSig != null)
-        assertTrue(Musig2.verify(aliceSig, aliceNonce.second, alicePubKey, spendingTx, 0, listOf(tx.txOut[0]), listOf(alicePubKey, bobPubKey), publicNonces, scriptTree = null))
+        assertTrue(Musig2.verify(aliceSig, aliceNonce.second, alicePubKey, spendingTx, 0, spentOutputs, listOf(alicePubKey, bobPubKey), publicNonces, scriptTree = null))
 
         // wrong signature
-        assertFalse(Musig2.verify(aliceSig.reversed(), aliceNonce.second, alicePubKey, spendingTx, 0, listOf(tx.txOut[0]), listOf(alicePubKey, bobPubKey), publicNonces, scriptTree = null))
+        assertFalse(Musig2.verify(aliceSig.reversed(), aliceNonce.second, alicePubKey, spendingTx, 0, spentOutputs, listOf(alicePubKey, bobPubKey), publicNonces, scriptTree = null))
 
         // wrong public key
-        assertFalse(Musig2.verify(aliceSig, aliceNonce.second, bobPubKey, spendingTx, 0, listOf(tx.txOut[0]), listOf(alicePubKey, bobPubKey), publicNonces, scriptTree = null))
+        assertFalse(Musig2.verify(aliceSig, aliceNonce.second, bobPubKey, spendingTx, 0, spentOutputs, listOf(alicePubKey, bobPubKey), publicNonces, scriptTree = null))
 
         // wrong nonce
-        assertFalse(Musig2.verify(aliceSig, aliceNonce.second, alicePubKey, spendingTx, 0, listOf(tx.txOut[0]), listOf(alicePubKey, bobPubKey), listOf(aliceNonce.second, aliceNonce.second), scriptTree = null))
+        assertFalse(Musig2.verify(aliceSig, aliceNonce.second, alicePubKey, spendingTx, 0, spentOutputs, listOf(alicePubKey, bobPubKey), listOf(aliceNonce.second, aliceNonce.second), scriptTree = null))
 
         // wrong inputs
-        assertFalse(Musig2.verify(aliceSig, aliceNonce.second, alicePubKey, spendingTx, 0, listOf(tx.txOut[0], tx.txOut[0]), listOf(alicePubKey, bobPubKey), publicNonces, scriptTree = null))
+        assertFalse(Musig2.verify(aliceSig, aliceNonce.second, alicePubKey, spendingTx, 0, SpentOutputs(listOf(tx.txOut[0], tx.txOut[0])), listOf(alicePubKey, bobPubKey), publicNonces, scriptTree = null))
     }
 
     @Test
@@ -486,19 +488,20 @@ class Musig2TestsCommon {
 
             // Once they have each other's public nonce, they can produce partial signatures.
             val publicNonces = listOf(userNonce.second, serverNonce.second)
-            val userSig = Musig2.signTaprootInput(userPrivateKey, tx, 0, swapInTx.txOut, listOf(userPublicKey, serverPublicKey), userNonce.first, publicNonces, scriptTree).right
+            val spentOutputs = SpentOutputs(swapInTx.txOut)
+            val userSig = Musig2.signTaprootInput(userPrivateKey, tx, 0, spentOutputs, listOf(userPublicKey, serverPublicKey), userNonce.first, publicNonces, scriptTree).right
             assertNotNull(userSig)
-            assertTrue(Musig2.verify(userSig, userNonce.second, userPublicKey, tx, 0, swapInTx.txOut, listOf(userPublicKey, serverPublicKey), publicNonces, scriptTree))
+            assertTrue(Musig2.verify(userSig, userNonce.second, userPublicKey, tx, 0, spentOutputs, listOf(userPublicKey, serverPublicKey), publicNonces, scriptTree))
 
-            val serverSig = Musig2.signTaprootInput(serverPrivateKey, tx, 0, swapInTx.txOut, listOf(userPublicKey, serverPublicKey), serverNonce.first, publicNonces, scriptTree).right
+            val serverSig = Musig2.signTaprootInput(serverPrivateKey, tx, 0, spentOutputs, listOf(userPublicKey, serverPublicKey), serverNonce.first, publicNonces, scriptTree).right
             assertNotNull(serverSig)
-            assertTrue(Musig2.verify(serverSig, serverNonce.second, serverPublicKey, tx, 0, swapInTx.txOut, listOf(userPublicKey, serverPublicKey), publicNonces, scriptTree))
+            assertTrue(Musig2.verify(serverSig, serverNonce.second, serverPublicKey, tx, 0, spentOutputs, listOf(userPublicKey, serverPublicKey), publicNonces, scriptTree))
 
             // Once they have each other's partial signature, they can aggregate them into a valid signature.
-            val aggregateSig = Musig2.aggregateTaprootSignatures(listOf(userSig, serverSig), tx, 0, swapInTx.txOut, listOf(userPublicKey, serverPublicKey), publicNonces, scriptTree).right
+            val aggregateSig = Musig2.aggregateTaprootSignatures(listOf(userSig, serverSig), tx, 0, spentOutputs, listOf(userPublicKey, serverPublicKey), publicNonces, scriptTree).right
             assertNotNull(aggregateSig)
             val signedTx = tx.updateWitness(0, Script.witnessKeyPathPay2tr(aggregateSig))
-            Transaction.correctlySpends(signedTx, swapInTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+            signedTx.correctlySpends(swapInTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
         }
 
         // Or it can be spent with only the user's signature, after a delay.
@@ -509,9 +512,9 @@ class Musig2TestsCommon {
                 txOut = listOf(TxOut(10_000.sat(), Script.pay2wpkh(userPublicKey))),
                 lockTime = 0
             )
-            val sig = Transaction.signInputTaprootScriptPath(userRefundPrivateKey, tx, 0, swapInTx.txOut, SigHash.SIGHASH_DEFAULT, scriptTree.hash())
+            val sig = tx.signInputTaprootScriptPath(userRefundPrivateKey, 0, SpentOutputs(swapInTx.txOut), SigHash.SIGHASH_DEFAULT, scriptTree.hash())
             val signedTx = tx.updateWitness(0, Script.witnessScriptPathPay2tr(internalPubKey, scriptTree, ScriptWitness(listOf(sig)), scriptTree))
-            Transaction.correctlySpends(signedTx, swapInTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+            signedTx.correctlySpends(swapInTx, ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
         }
     }
 

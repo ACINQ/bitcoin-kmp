@@ -303,6 +303,19 @@ public data class TxOut(@JvmField val amount: Satoshi, @JvmField val publicKeySc
     override fun serializer(): BtcSerializer<TxOut> = TxOut
 }
 
+/**
+ * Outputs spent by a transaction, in input order. The BIP 341 hashes that commit to all of them
+ * are computed at most once, when first needed. Build one and reuse it to sign or verify several inputs.
+ */
+public class SpentOutputs(outputs: List<TxOut>) {
+    public val outputs: List<TxOut> = outputs.toList()
+    internal val amountsSha256: ByteArray by lazy { Transaction.amountsSha256(this.outputs) }
+    internal val scriptPubkeysSha256: ByteArray by lazy { Transaction.scriptPubkeysSha256(this.outputs) }
+
+    public val size: Int get() = this.outputs.size
+    public operator fun get(index: Int): TxOut = this.outputs[index]
+}
+
 public data class Transaction(
     @JvmField val version: Long,
     @JvmField val txIn: List<TxIn>,
@@ -370,11 +383,7 @@ public data class Transaction(
      * @return a new transaction that is of copy of this one but where the signature script of the ith input has been replaced by sigscript
      */
     public fun updateSigScript(i: Int, sigScript: ByteArray): Transaction {
-        val updatedElement = txIn[i].copy(signatureScript = sigScript.byteVector())
-        val updated = txIn.toMutableList().apply {
-            this[i] = updatedElement
-        }
-        return this.copy(txIn = updated.toList())
+        return this.copy(txIn = txIn.updated(i, txIn[i].copy(signatureScript = sigScript.byteVector())))
     }
 
     /**
@@ -385,11 +394,7 @@ public data class Transaction(
     public fun updateSigScript(i: Int, sigScript: List<ScriptElt>): Transaction = updateSigScript(i, Script.write(sigScript))
 
     public fun updateWitness(i: Int, witness: ScriptWitness): Transaction {
-        val updatedElement = txIn[i].copy(witness = witness)
-        val updated = txIn.toMutableList().apply {
-            this[i] = updatedElement
-        }
-        return this.copy(txIn = updated.toList())
+        return this.copy(txIn = txIn.updated(i, txIn[i].copy(witness = witness)))
     }
 
     public fun updateWitnesses(witnesses: List<ScriptWitness>): Transaction {
@@ -441,15 +446,15 @@ public data class Transaction(
      */
     public fun isCoinbase(): Boolean = txIn.count() == 1 && txIn.first().outPoint.isCoinbase
 
-    public fun transactionData(inputs: List<TxOut>, sighashType: Int): ByteArray {
+    internal fun transactionData(inputs: SpentOutputs, sighashType: Int): ByteArray {
         val out = ByteArrayOutput()
         writeUInt32(version.toUInt(), out)
         writeUInt32(lockTime.toUInt(), out)
         val inputType = sighashType and SigHash.SIGHASH_INPUT_MASK
         if (inputType != SigHash.SIGHASH_ANYONECANPAY) {
             out.write(this.prevoutsSha256)
-            out.write(amountsSha256(inputs))
-            out.write(scriptPubkeysSha256(inputs))
+            out.write(inputs.amountsSha256)
+            out.write(inputs.scriptPubkeysSha256)
             out.write(this.sequencesSha256)
         }
         val outputType = if (sighashType == SigHash.SIGHASH_DEFAULT) SigHash.SIGHASH_ALL else sighashType and SigHash.SIGHASH_OUTPUT_MASK
@@ -682,6 +687,7 @@ public data class Transaction(
         signInput(inputIndex, Script.write(previousOutputScript), sighashType, privateKey)
 
     /**
+     * This methods uses a SpentOutputs instance that will lazily compute previous outputs hashes once, which is more efficient if you have many inputs to sign.
      * @param inputIndex index of the transaction input being signed
      * @param inputs UTXOs spent by this transaction
      * @param sighashType signature hash type
@@ -691,7 +697,7 @@ public data class Transaction(
      */
     public fun hashForSigningSchnorr(
         inputIndex: Int,
-        inputs: List<TxOut>,
+        inputs: SpentOutputs,
         sighashType: Int,
         sigVersion: Int,
         tapleaf: ByteVector32? = null,
@@ -740,14 +746,40 @@ public data class Transaction(
         return Crypto.taggedHash(preimage, "TapSighash")
     }
 
+    /**
+     * @param inputIndex index of the transaction input being signed
+     * @param inputs UTXOs spent by this transaction
+     * @param sighashType signature hash type
+     * @param sigVersion signature version
+     * @param tapleaf when spending a tapscript, the hash of the corresponding script leaf must be provided
+     * @param annex (optional) taproot annex
+     */
+    public fun hashForSigningSchnorr(
+        inputIndex: Int,
+        inputs: List<TxOut>,
+        sighashType: Int,
+        sigVersion: Int,
+        tapleaf: ByteVector32? = null,
+        annex: ByteVector? = null,
+        codeSeparatorPos: Long? = null,
+    ): ByteVector32 = hashForSigningSchnorr(inputIndex, SpentOutputs(inputs), sighashType, sigVersion, tapleaf, annex, codeSeparatorPos)
+
     /** Use this function when spending a taproot key path. */
-    public fun hashForSigningTaprootKeyPath(inputIndex: Int, inputs: List<TxOut>, sighashType: Int, annex: ByteVector? = null): ByteVector32 {
+    public fun hashForSigningTaprootKeyPath(inputIndex: Int, inputs: SpentOutputs, sighashType: Int, annex: ByteVector? = null): ByteVector32 {
         return hashForSigningSchnorr(inputIndex, inputs, sighashType, SigVersion.SIGVERSION_TAPROOT, annex = annex)
     }
 
+    public fun hashForSigningTaprootKeyPath(inputIndex: Int, inputs: List<TxOut>, sighashType: Int, annex: ByteVector? = null): ByteVector32 {
+        return hashForSigningSchnorr(inputIndex, SpentOutputs(inputs), sighashType, SigVersion.SIGVERSION_TAPROOT, annex = annex)
+    }
+
     /** Use this function when spending a taproot script path. */
-    public fun hashForSigningTaprootScriptPath(inputIndex: Int, inputs: List<TxOut>, sighashType: Int, tapleaf: ByteVector32, annex: ByteVector? = null): ByteVector32 {
+    public fun hashForSigningTaprootScriptPath(inputIndex: Int, inputs: SpentOutputs, sighashType: Int, tapleaf: ByteVector32, annex: ByteVector? = null): ByteVector32 {
         return hashForSigningSchnorr(inputIndex, inputs, sighashType, SigVersion.SIGVERSION_TAPSCRIPT, tapleaf, annex)
+    }
+
+    public fun hashForSigningTaprootScriptPath(inputIndex: Int, inputs: List<TxOut>, sighashType: Int, tapleaf: ByteVector32, annex: ByteVector? = null): ByteVector32 {
+        return hashForSigningSchnorr(inputIndex, SpentOutputs(inputs), sighashType, SigVersion.SIGVERSION_TAPSCRIPT, tapleaf, annex)
     }
 
     /**
@@ -760,11 +792,14 @@ public data class Transaction(
      * @param scriptTree tapscript tree of the signed input, if it has script paths.
      * @return the schnorr signature of this tx for this specific tx input.
      */
-    public fun signInputTaprootKeyPath(privateKey: PrivateKey, inputIndex: Int, inputs: List<TxOut>, sighashType: Int, scriptTree: ScriptTree?, annex: ByteVector? = null, auxrand32: ByteVector32? = null): ByteVector64 {
+    public fun signInputTaprootKeyPath(privateKey: PrivateKey, inputIndex: Int, inputs: SpentOutputs, sighashType: Int, scriptTree: ScriptTree?, annex: ByteVector? = null, auxrand32: ByteVector32? = null): ByteVector64 {
         val data = hashForSigningTaprootKeyPath(inputIndex, inputs, sighashType, annex)
         val tweak = scriptTree?.hash()?.let { Crypto.TaprootTweak.ScriptPathTweak(it) } ?: Crypto.TaprootTweak.KeyPathTweak
         return Crypto.signSchnorr(data, privateKey, tweak, auxrand32)
     }
+
+    public fun signInputTaprootKeyPath(privateKey: PrivateKey, inputIndex: Int, inputs: List<TxOut>, sighashType: Int, scriptTree: ScriptTree?, annex: ByteVector? = null, auxrand32: ByteVector32? = null): ByteVector64 =
+        signInputTaprootKeyPath(privateKey, inputIndex, SpentOutputs(inputs), sighashType, scriptTree, annex, auxrand32)
 
     /**
      * Sign a taproot tx input, using one of its script paths.
@@ -779,7 +814,7 @@ public data class Transaction(
     public fun signInputTaprootScriptPath(
         privateKey: PrivateKey,
         inputIndex: Int,
-        inputs: List<TxOut>,
+        inputs: SpentOutputs,
         sighashType: Int,
         tapleaf: ByteVector32,
         annex: ByteVector? = null,
@@ -788,6 +823,16 @@ public data class Transaction(
         val data = hashForSigningTaprootScriptPath(inputIndex, inputs, sighashType, tapleaf, annex)
         return Crypto.signSchnorr(data, privateKey, null, auxrand32)
     }
+
+    public fun signInputTaprootScriptPath(
+        privateKey: PrivateKey,
+        inputIndex: Int,
+        inputs: List<TxOut>,
+        sighashType: Int,
+        tapleaf: ByteVector32,
+        annex: ByteVector? = null,
+        auxrand32: ByteVector32? = null
+    ): ByteVector64 = signInputTaprootScriptPath(privateKey, inputIndex, SpentOutputs(inputs), sighashType, tapleaf, annex, auxrand32)
 
     /**
      * Check all transaction witnesses for standardness
@@ -798,6 +843,7 @@ public data class Transaction(
         if (isCoinbase())
             return true // Coinbases are skipped
 
+        val prevouts = SpentOutputs(txIn.map { spentOutputs[it.outPoint] ?: TxOut(Satoshi(-1L), ByteVector.empty) })
         for (i in txIn.indices) {
             // We don't care if witness for this input is empty, since it must not be bloated.
             // If the script is invalid without witness, it would be caught sooner or later during validation.
@@ -819,7 +865,8 @@ public data class Transaction(
                 // If the scriptPubKey is P2SH, we try to extract the redeemScript casually by converting the scriptSig
                 // into a stack. We do not check IsPushOnly nor compare the hash as these will be done later anyway.
                 // If the check fails at this stage, we know that this txid must be a bad one.
-                val ctx = Script.Context(this, i, prev.amount, txIn.map { spentOutputs[it.outPoint] ?: TxOut(Satoshi(-1L), ByteVector.empty) })
+                // We use SCRIPT_VERIFY_NONE so the lazy hashes in prevouts will never be computed
+                val ctx = Script.Context(this, i, prev.amount, prevouts)
                 val runner = Script.Runner(ctx, ScriptFlags.SCRIPT_VERIFY_NONE)
                 val stack = runCatching { runner.run(txIn[i].signatureScript.toByteArray(), SigVersion.SIGVERSION_BASE) }.getOrElse { return false }
                 if (stack.isEmpty())
@@ -878,7 +925,7 @@ public data class Transaction(
     }
 
     public fun correctlySpends(previousOutputs: Map<OutPoint, TxOut>, scriptFlags: Int) {
-        val prevouts = txIn.map { previousOutputs[it.outPoint]!! }
+        val prevouts = SpentOutputs(txIn.map { previousOutputs[it.outPoint]!! })
         for (i in 0 until txIn.count()) {
             if (OutPoint.isCoinbase(txIn.elementAt(i).outPoint)) continue
             val prevOutput = previousOutputs.getValue(txIn[i].outPoint)
@@ -900,11 +947,15 @@ public data class Transaction(
         correctlySpends(map.toMap(), scriptFlags)
     }
 
+    public fun correctlySpends(input: Transaction, scriptFlags: Int) {
+        correctlySpends(listOf(input), scriptFlags)
+    }
+
     override fun toString(): String {
         return Hex.encode(write(this))
     }
 
-    @Suppress("PARAMETER_NAME_CHANGED_ON_OVERRIDE")
+    @Suppress("PARAMETER_NAME_CHANGED_ON_OVERRIDE", "DEPRECATION")
     public companion object : BtcSerializer<Transaction>() {
         public const val SERIALIZE_TRANSACTION_NO_WITNESS: Long = 0x40000000L
 
@@ -941,30 +992,30 @@ public data class Transaction(
 
         @JvmStatic
         override fun read(input: Input, protocolVersion: Long): Transaction {
-            var tx = Transaction(uint32(input).toLong(), readCollection(input, TxIn, protocolVersion), listOf(), 0)
+            val version = uint32(input).toLong()
+            var inputs = readCollection(input, TxIn, protocolVersion)
+            var outputs = listOf<TxOut>()
             var flags = 0
-            if (tx.txIn.isEmpty() && serializeTxWitness(protocolVersion)) {
+            if (inputs.isEmpty() && serializeTxWitness(protocolVersion)) {
                 /* We read a dummy or an empty vin. */
                 flags = uint8(input).toInt()
                 if (flags != 0) {
-                    tx = tx.updateInputs(readCollection(input, TxIn, protocolVersion))
-                    tx = tx.updateOutputs(readCollection(input, TxOut, protocolVersion))
+                    inputs = readCollection(input, TxIn, protocolVersion)
+                    outputs = readCollection(input, TxOut, protocolVersion)
                 }
             } else {
                 /* We read a non-empty vin. Assume a normal vout follows. */
-                tx = tx.updateOutputs(readCollection(input, TxOut, protocolVersion))
+                outputs = readCollection(input, TxOut, protocolVersion)
             }
             if ((flags and 1) != 0 && serializeTxWitness(protocolVersion)) {
                 /* The witness flag is present, and we support witnesses. */
                 flags = flags xor 1
-                val witnesses = mutableListOf<ScriptWitness>()
-                for (i in 0..tx.txIn.lastIndex) witnesses += ScriptWitness.read(input, protocolVersion)
-                tx = tx.updateWitnesses(witnesses.toList())
-                require(tx.hasWitness) { "Superfluous witness record" }
+                inputs = inputs.map { it.copy(witness = ScriptWitness.read(input, protocolVersion)) }
+                require(inputs.any { it.hasWitness }) { "Superfluous witness record" }
             }
             require(flags == 0) { "Unknown transaction optional data" }
-            tx = tx.copy(lockTime = uint32(input).toLong())
-            return tx
+            val lockTime = uint32(input).toLong()
+            return Transaction(version, inputs, outputs, lockTime)
         }
 
         @JvmStatic
@@ -987,7 +1038,7 @@ public data class Transaction(
             input.txOut.forEach { TxOut.validate(it) }
             val outPoints = input.txIn.map { it.outPoint }
             require(outPoints.count() == outPoints.toSet().size) { "duplicate inputs" }
-            if (isCoinbase(input)) {
+            if (input.isCoinbase()) {
                 require(input.txIn.first().signatureScript.size() >= 2) { "coinbase script size" }
                 require(input.txIn.first().signatureScript.size() <= 100) { "coinbase script size" }
             } else {
@@ -996,31 +1047,35 @@ public data class Transaction(
         }
 
         /** Total size of the transaction without witness data. */
+        @Deprecated(level = DeprecationLevel.WARNING, message = "using instance methods instead")
         @JvmStatic
         public fun baseSize(tx: Transaction, protocolVersion: Long = PROTOCOL_VERSION): Int = tx.baseSize(protocolVersion)
 
         /** Total size of the transaction with witness data, if any. */
+        @Deprecated(level = DeprecationLevel.WARNING, message = "using instance methods instead")
         @JvmStatic
         public fun totalSize(tx: Transaction, protocolVersion: Long = PROTOCOL_VERSION): Int = tx.totalSize(protocolVersion)
 
+        @Deprecated(level = DeprecationLevel.WARNING, message = "using instance methods instead")
         @JvmStatic
         public fun weight(tx: Transaction, protocolVersion: Long = PROTOCOL_VERSION): Int = tx.weight(protocolVersion)
 
+        @Deprecated(level = DeprecationLevel.WARNING, message = "using instance methods instead")
         @JvmStatic
         public fun weight(tx: Transaction): Int = tx.weight()
 
+        @Deprecated(level = DeprecationLevel.WARNING, message = "using instance methods instead")
         @JvmStatic
         public fun isCoinbase(input: Transaction): Boolean = input.isCoinbase()
 
-        @JvmStatic
-        public fun amountsSha256(inputs: List<TxOut>): ByteArray {
+        internal fun amountsSha256(inputs: List<TxOut>): ByteArray {
             val buffer = ByteArrayOutput()
             inputs.forEach { writeUInt64(it.amount.toULong(), buffer) }
             return Crypto.sha256(buffer.toByteArray())
         }
 
-        @JvmStatic
-        public fun scriptPubkeysSha256(inputs: List<TxOut>): ByteArray {
+
+        internal fun scriptPubkeysSha256(inputs: List<TxOut>): ByteArray {
             val buffer = ByteArrayOutput()
             inputs.forEach { writeScript(it.publicKeyScript, buffer) }
             return Crypto.sha256(buffer.toByteArray())
@@ -1035,6 +1090,7 @@ public data class Transaction(
          * @param sighashType          signature hash type
          * @return a new transaction with proper inputs and outputs according to SIGHASH_TYPE rules
          */
+        @Deprecated(level = DeprecationLevel.WARNING, message = "using instance methods instead")
         @JvmStatic
         public fun prepareForSigning(tx: Transaction, inputIndex: Int, previousOutputScript: ByteArray, sighashType: Int): Transaction = tx.prepareForSigning(inputIndex, previousOutputScript, sighashType)
 
@@ -1047,6 +1103,7 @@ public data class Transaction(
          * @param sighashType          signature hash type
          * @return a hash which can be used to sign the referenced tx input
          */
+        @Deprecated(level = DeprecationLevel.WARNING, message = "using instance methods instead")
         @JvmStatic
         public fun hashForSigning(tx: Transaction, inputIndex: Int, previousOutputScript: ByteArray, sighashType: Int): ByteArray = tx.hashForSigning(inputIndex, previousOutputScript, sighashType)
 
@@ -1060,6 +1117,7 @@ public data class Transaction(
          * @param amount               amount of the output claimed by this input
          * @return a hash which can be used to sign the referenced tx input
          */
+        @Deprecated(level = DeprecationLevel.WARNING, message = "using instance methods instead")
         @JvmStatic
         public fun hashForSigning(tx: Transaction, inputIndex: Int, previousOutputScript: ByteArray, sighashType: Int, amount: Satoshi, signatureVersion: Int): ByteArray =
             tx.hashForSigning(inputIndex, previousOutputScript, sighashType, amount, signatureVersion)
@@ -1074,6 +1132,7 @@ public data class Transaction(
          * @param amount               amount of the output claimed by this input
          * @return a hash which can be used to sign the referenced tx input
          */
+        @Deprecated(level = DeprecationLevel.WARNING, message = "using instance methods instead")
         @JvmStatic
         public fun hashForSigning(tx: Transaction, inputIndex: Int, previousOutputScript: List<ScriptElt>, sighashType: Int, amount: Satoshi, signatureVersion: Int): ByteArray =
             hashForSigning(tx, inputIndex, Script.write(previousOutputScript), sighashType, amount, signatureVersion)
@@ -1090,10 +1149,12 @@ public data class Transaction(
          * @param privateKey           private key
          * @return the encoded (in DER format followed by sighash byte) ECDSA signature of this tx for this specific tx input
          */
+        @Deprecated(level = DeprecationLevel.WARNING, message = "using instance methods instead")
         @JvmStatic
         public fun signInput(tx: Transaction, inputIndex: Int, previousOutputScript: ByteArray, sighashType: Int, amount: Satoshi, signatureVersion: Int, privateKey: PrivateKey): ByteArray =
             tx.signInput(inputIndex, previousOutputScript, sighashType, amount, signatureVersion, privateKey)
 
+        @Deprecated(level = DeprecationLevel.WARNING, message = "using instance methods instead")
         @JvmStatic
         public fun signInput(tx: Transaction, inputIndex: Int, previousOutputScript: ByteVector, sighashType: Int, amount: Satoshi, signatureVersion: Int, privateKey: PrivateKey): ByteArray =
             signInput(tx, inputIndex, previousOutputScript.toByteArray(), sighashType, amount, signatureVersion, privateKey)
@@ -1110,6 +1171,7 @@ public data class Transaction(
          * @param privateKey           private key
          * @return the encoded (in DER format followed by sighash byte) ECDSA signature of this tx for this specific tx input
          */
+        @Deprecated(level = DeprecationLevel.WARNING, message = "using instance methods instead")
         @JvmStatic
         public fun signInput(tx: Transaction, inputIndex: Int, previousOutputScript: List<ScriptElt>, sighashType: Int, amount: Satoshi, signatureVersion: Int, privateKey: PrivateKey): ByteArray =
             signInput(tx, inputIndex, Script.write(previousOutputScript), sighashType, amount, signatureVersion, privateKey)
@@ -1123,14 +1185,17 @@ public data class Transaction(
          * @param privateKey           private key
          * @return the encoded (in DER format followed by sighash byte) ECDSA signature of this tx for this specific tx input
          */
+        @Deprecated(level = DeprecationLevel.WARNING, message = "using instance methods instead")
         @JvmStatic
         public fun signInput(tx: Transaction, inputIndex: Int, previousOutputScript: ByteArray, sighashType: Int, privateKey: PrivateKey): ByteArray =
             signInput(tx, inputIndex, previousOutputScript, sighashType, Satoshi(0L), SigVersion.SIGVERSION_BASE, privateKey)
 
+        @Deprecated(level = DeprecationLevel.WARNING, message = "using instance methods instead")
         @JvmStatic
         public fun signInput(tx: Transaction, inputIndex: Int, previousOutputScript: ByteVector, sighashType: Int, privateKey: PrivateKey): ByteArray =
             signInput(tx, inputIndex, previousOutputScript.toByteArray(), sighashType, privateKey)
 
+        @Deprecated(level = DeprecationLevel.WARNING, message = "using instance methods instead")
         @JvmStatic
         public fun signInput(tx: Transaction, inputIndex: Int, previousOutputScript: List<ScriptElt>, sighashType: Int, privateKey: PrivateKey): ByteArray =
             signInput(tx, inputIndex, Script.write(previousOutputScript), sighashType, privateKey)
@@ -1154,6 +1219,7 @@ public data class Transaction(
          * @param tapleaf when spending a tapscript, the hash of the corresponding script leaf must be provided
          * @param annex (optional) taproot annex
          */
+        @Deprecated(level = DeprecationLevel.WARNING, message = "using instance methods instead")
         @JvmStatic
         public fun hashForSigningSchnorr(
             tx: Transaction,
@@ -1164,46 +1230,28 @@ public data class Transaction(
             tapleaf: ByteVector32? = null,
             annex: ByteVector? = null,
             codeSeparatorPos: Long? = null,
-        ): ByteVector32 = tx.hashForSigningSchnorr(inputIndex, inputs, sighashType, sigVersion, tapleaf, annex, codeSeparatorPos)
+        ): ByteVector32 = tx.hashForSigningSchnorr(inputIndex, SpentOutputs(inputs), sighashType, sigVersion, tapleaf, annex, codeSeparatorPos)
 
         /** Use this function when spending a taproot key path. */
+        @Deprecated(level = DeprecationLevel.WARNING, message = "using instance methods instead")
         @JvmStatic
         public fun hashForSigningTaprootKeyPath(tx: Transaction, inputIndex: Int, inputs: List<TxOut>, sighashType: Int, annex: ByteVector? = null): ByteVector32 {
             return hashForSigningSchnorr(tx, inputIndex, inputs, sighashType, SigVersion.SIGVERSION_TAPROOT, annex = annex)
         }
 
         /** Use this function when spending a taproot script path. */
+        @Deprecated(level = DeprecationLevel.WARNING, message = "using instance methods instead")
         @JvmStatic
         public fun hashForSigningTaprootScriptPath(tx: Transaction, inputIndex: Int, inputs: List<TxOut>, sighashType: Int, tapleaf: ByteVector32, annex: ByteVector? = null): ByteVector32 {
             return hashForSigningSchnorr(tx, inputIndex, inputs, sighashType, SigVersion.SIGVERSION_TAPSCRIPT, tapleaf, annex)
         }
 
-        /**
-         * Sign a taproot tx input, using the internal key path.
-         *
-         * @param privateKey private key.
-         * @param tx input transaction.
-         * @param inputIndex index of the tx input that is being signed.
-         * @param inputs list of all UTXOs spent by this transaction.
-         * @param sighashType signature hash type, which will be appended to the signature (if not default).
-         * @param scriptTree tapscript tree of the signed input, if it has script paths.
-         * @return the schnorr signature of this tx for this specific tx input.
-         */
+        @Deprecated(level = DeprecationLevel.WARNING, message = "using instance methods instead")
         @JvmStatic
         public fun signInputTaprootKeyPath(privateKey: PrivateKey, tx: Transaction, inputIndex: Int, inputs: List<TxOut>, sighashType: Int, scriptTree: ScriptTree?, annex: ByteVector? = null, auxrand32: ByteVector32? = null): ByteVector64 =
             tx.signInputTaprootKeyPath(privateKey, inputIndex, inputs, sighashType, scriptTree, annex, auxrand32)
 
-        /**
-         * Sign a taproot tx input, using one of its script paths.
-         *
-         * @param privateKey private key.
-         * @param tx input transaction.
-         * @param inputIndex index of the tx input that is being signed.
-         * @param inputs list of all UTXOs spent by this transaction.
-         * @param sighashType signature hash type, which will be appended to the signature (if not default).
-         * @param tapleaf tapscript leaf hash of the script that is being spent.
-         * @return the schnorr signature of this tx for this specific tx input and the given script leaf.
-         */
+        @Deprecated(level = DeprecationLevel.WARNING, message = "using instance methods instead")
         @JvmStatic
         public fun signInputTaprootScriptPath(
             privateKey: PrivateKey,
@@ -1216,12 +1264,15 @@ public data class Transaction(
             auxrand32: ByteVector32? = null
         ): ByteVector64 = tx.signInputTaprootScriptPath(privateKey, inputIndex, inputs, sighashType, tapleaf, annex, auxrand32)
 
+        @Deprecated(level = DeprecationLevel.WARNING, message = "using instance methods instead")
         @JvmStatic
         public fun correctlySpends(tx: Transaction, previousOutputs: Map<OutPoint, TxOut>, scriptFlags: Int): Unit = tx.correctlySpends(previousOutputs, scriptFlags)
 
+        @Deprecated(level = DeprecationLevel.WARNING, message = "using instance methods instead")
         @JvmStatic
         public fun correctlySpends(tx: Transaction, inputs: List<Transaction>, scriptFlags: Int): Unit = tx.correctlySpends(inputs, scriptFlags)
 
+        @Deprecated(level = DeprecationLevel.WARNING, message = "using instance methods instead")
         @JvmStatic
         public fun correctlySpends(tx: Transaction, parent: Transaction, scriptFlags: Int): Unit = correctlySpends(tx, listOf(parent), scriptFlags)
     }

@@ -260,7 +260,7 @@ class CryptoTestsCommon {
     private fun verify(spend: Spend, flags: Int): Result<Boolean> {
         val prevTx = Transaction(2, listOf(TxIn(OutPoint(TxId(ByteVector32.One), 0), ByteVector.empty, 0)), listOf(TxOut(100_000.sat(), spend.scriptPubKey)), 0)
         val tx = Transaction(2, listOf(TxIn(OutPoint(prevTx, 0), spend.scriptSig, 0, spend.witness)), listOf(TxOut(90_000.sat(), Script.write(Script.pay2wpkh(pub)).byteVector())), 0)
-        val runner = Script.Runner(Script.Context(tx, 0, prevTx.txOut[0].amount, prevTx.txOut), flags)
+        val runner = Script.Runner(Script.Context(tx, 0, prevTx.txOut[0].amount, SpentOutputs(prevTx.txOut)), flags)
         return runCatching { runner.verifyScripts(spend.scriptSig, spend.scriptPubKey, spend.witness) }
     }
 

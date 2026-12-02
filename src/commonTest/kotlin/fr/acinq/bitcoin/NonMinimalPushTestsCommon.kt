@@ -143,7 +143,7 @@ class NonMinimalPushTestsCommon {
         nonMinimalP2wpkh.forEach { script ->
             val prevTx = Transaction(2, listOf(TxIn(OutPoint(TxId(ByteVector32.One), 0), ByteVector.empty, 0)), listOf(TxOut(100_000.sat(), script.byteVector())), 0)
             val tx = Transaction(2, listOf(TxIn(OutPoint(prevTx, 0), ByteVector.empty, 0)), listOf(TxOut(90_000.sat(), p2wpkh.byteVector())), 0)
-            tx.correctlySpends(listOf(prevTx), ScriptFlags.MANDATORY_SCRIPT_VERIFY_FLAGS)
+            tx.correctlySpends(prevTx, ScriptFlags.MANDATORY_SCRIPT_VERIFY_FLAGS)
         }
     }
 

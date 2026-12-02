@@ -376,6 +376,10 @@ public data object OP_INVALIDOPCODE : ScriptElt() {
 // @formatter:on
 
 public data class OP_PUSHDATA(@JvmField val data: ByteVector, @JvmField val opCode: Int) : ScriptElt() {
+    init {
+        require(opCode in 0 .. OP_PUSHDATA1.code || opCode == OP_PUSHDATA2.code || opCode == OP_PUSHDATA4.code)
+    }
+
     override val code: Int get() = opCode
 
     public constructor(data: ByteArray, code: Int) : this(data.byteVector(), code)

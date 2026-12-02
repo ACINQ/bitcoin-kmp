@@ -68,7 +68,7 @@ class TapscriptCoreTestsCommon {
         val prevOutputScript = prevOutput.publicKeyScript
         val amount = prevOutput.amount
         val scriptFlags = ScriptTestsCommon.parseScriptFlags(json["flags"]!!.jsonPrimitive.content)
-        val ctx = Script.Context(tx1, i, amount, prevouts)
+        val ctx = Script.Context(tx1, i, amount, SpentOutputs(prevouts))
         val runner = Script.Runner(ctx, scriptFlags)
         if (shouldSucceed) {
             val result = runner.verifyScripts(tx1.txIn[i].signatureScript, prevOutputScript, tx1.txIn[i].witness)

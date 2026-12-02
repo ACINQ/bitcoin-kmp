@@ -143,7 +143,7 @@ public object Script {
 
                         else -> error("invalid OP_PUSHADATA opcode ${head.code}")
                     }
-                    out.write(head.data.toByteArray())
+                    out.write(head.data.bytes, head.data.offset, head.data.size())
                 }
 
                 else -> {
@@ -701,7 +701,7 @@ public object Script {
      * @param tx         transaction that is being verified
      * @param inputIndex 0-based index of the tx input that is being processed
      */
-    public data class Context(val tx: Transaction, val inputIndex: Int, val amount: Satoshi, val prevouts: List<TxOut>) {
+    public data class Context(val tx: Transaction, val inputIndex: Int, val amount: Satoshi, val spentOutputs: SpentOutputs) {
         internal var executionData: ExecutionData = ExecutionData.empty
 
         init {
@@ -789,7 +789,7 @@ public object Script {
                     val sigBytes1 = sigBytes.dropLast(1).toByteArray() // drop sig hash
                     if (sigBytes1.isEmpty()) false
                     else {
-                        val hash = Transaction.hashForSigning(context.tx, context.inputIndex, scriptCode, sigHashFlags, context.amount, signatureVersion)
+                        val hash = context.tx.hashForSigning(context.inputIndex, scriptCode, sigHashFlags, context.amount, signatureVersion)
                         // we use our "lax" decoding method here, but DER-strictness has already been checked
                         val lax = decodeSignatureLax(sigBytes1)
                         // signature is normalized here, but high-S correctness has already been checked
@@ -817,10 +817,9 @@ public object Script {
                 pubKey.size == 32 && sigBytes.isEmpty() -> false
                 pubKey.size == 32 -> {
                     val sighashType = sigHashType(sigBytes)
-                    val hash = Transaction.hashForSigningSchnorr(
-                        context.tx,
+                    val hash = context.tx.hashForSigningSchnorr(
                         context.inputIndex,
-                        context.prevouts,
+                        context.spentOutputs,
                         sighashType,
                         signatureVersion,
                         context.executionData.tapleafHash,
@@ -1555,10 +1554,9 @@ public object Script {
                         val sig = stack.first()
                         val pub = XonlyPublicKey(program.byteVector32())
                         val hashType = sigHashType(sig)
-                        val hash = Transaction.hashForSigningSchnorr(
-                            context.tx,
+                        val hash = context.tx.hashForSigningSchnorr(
                             context.inputIndex,
-                            context.prevouts,
+                            context.spentOutputs,
                             hashType,
                             SigVersion.SIGVERSION_TAPROOT,
                             context.executionData.tapleafHash,

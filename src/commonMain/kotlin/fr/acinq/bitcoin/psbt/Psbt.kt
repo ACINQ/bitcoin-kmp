@@ -394,7 +394,7 @@ public data class Psbt(@JvmField val global: Global, @JvmField val inputs: List<
                 }
             }
         }
-        val sig = ByteVector(Transaction.signInput(global.tx, inputIndex, redeemScript, input.sighashType ?: SigHash.SIGHASH_ALL, input.amount, SigVersion.SIGVERSION_BASE, priv))
+        val sig = ByteVector(global.tx.signInput(inputIndex, redeemScript, input.sighashType ?: SigHash.SIGHASH_ALL, input.amount, SigVersion.SIGVERSION_BASE, priv))
         return Either.Right(Pair(input.copy(partialSigs = input.partialSigs + (priv.publicKey() to sig)), sig))
     }
 
@@ -408,7 +408,7 @@ public data class Psbt(@JvmField val global: Global, @JvmField val inputs: List<
         fun signP2wpkh(program: List<ScriptElt>): Either<UpdateFailure, Pair<Input.WitnessInput.PartiallySignedWitnessInput, ByteVector>> {
             val pubkeyHash = (program[1] as OP_PUSHDATA).data.toByteArray()
             val signingScript = Script.pay2pkh(pubkeyHash)
-            val sig = ByteVector(Transaction.signInput(global.tx, inputIndex, signingScript, input.sighashType ?: SigHash.SIGHASH_ALL, input.amount, SigVersion.SIGVERSION_WITNESS_V0, priv))
+            val sig = ByteVector(global.tx.signInput(inputIndex, signingScript, input.sighashType ?: SigHash.SIGHASH_ALL, input.amount, SigVersion.SIGVERSION_WITNESS_V0, priv))
             return Either.Right(Pair(input.copy(partialSigs = input.partialSigs + (priv.publicKey() to sig)), sig))
         }
 
@@ -418,7 +418,7 @@ public data class Psbt(@JvmField val global: Global, @JvmField val inputs: List<
                 input.witnessScript == null -> Either.Left(UpdateFailure.InvalidWitnessUtxo("missing witness script"))
                 pubkeyScript != Script.pay2wsh(input.witnessScript) -> Either.Left(UpdateFailure.InvalidWitnessUtxo("witness script does not match redeemScript or scriptPubKey"))
                 else -> {
-                    val sig = ByteVector(Transaction.signInput(global.tx, inputIndex, input.witnessScript, input.sighashType ?: SigHash.SIGHASH_ALL, input.amount, SigVersion.SIGVERSION_WITNESS_V0, priv))
+                    val sig = ByteVector(global.tx.signInput(inputIndex, input.witnessScript, input.sighashType ?: SigHash.SIGHASH_ALL, input.amount, SigVersion.SIGVERSION_WITNESS_V0, priv))
                     Either.Right(Pair(input.copy(partialSigs = input.partialSigs + (priv.publicKey() to sig)), sig))
                 }
             }
@@ -426,12 +426,12 @@ public data class Psbt(@JvmField val global: Global, @JvmField val inputs: List<
                 null -> Either.Left(UpdateFailure.InvalidWitnessUtxo("missing taproot internal key"))
                 else -> {
                     // When spending taproot inputs, we include *all* of the transaction's inputs in the signed hash.
-                    val spentOutputs = this.inputs.mapIndexedNotNull { idx, txIn -> txIn.witnessUtxo ?: txIn.nonWitnessUtxo?.txOut?.get(this.global.tx.txIn[idx].outPoint.index.toInt()) }
+                    val spentOutputs = SpentOutputs(this.inputs.mapIndexedNotNull { idx, txIn -> txIn.witnessUtxo ?: txIn.nonWitnessUtxo?.txOut?.get(this.global.tx.txIn[idx].outPoint.index.toInt()) })
                     if (spentOutputs.size != this.inputs.size) {
                         Either.Left(UpdateFailure.InvalidInput("missing txOut for one of our inputs"))
                     } else {
                         val sighashType = input.sighashType ?: SigHash.SIGHASH_DEFAULT
-                        val sig = Transaction.signInputTaprootKeyPath(priv, global.tx, inputIndex, spentOutputs, sighashType, null)
+                        val sig = global.tx.signInputTaprootKeyPath(priv, inputIndex, spentOutputs, sighashType, null)
                         // BIP-341: a 64-byte signature implies SIGHASH_DEFAULT, and a 65-byte signature whose last byte is
                         // 0x00 is invalid (see Script.sigHashType) - that rule exists to prevent malleating 64-byte
                         // signatures into 65-byte ones. So we must only append the byte for non-default sighash types.
@@ -448,7 +448,7 @@ public data class Psbt(@JvmField val global: Global, @JvmField val inputs: List<
                     input.witnessScript == null -> Either.Left(UpdateFailure.InvalidWitnessUtxo("missing witness script"))
                     input.redeemScript != Script.pay2wsh(input.witnessScript) -> Either.Left(UpdateFailure.InvalidWitnessUtxo("witness script does not match redeemScript or scriptPubKey"))
                     else -> {
-                        val sig = ByteVector(Transaction.signInput(global.tx, inputIndex, input.witnessScript, input.sighashType ?: SigHash.SIGHASH_ALL, input.amount, SigVersion.SIGVERSION_WITNESS_V0, priv))
+                        val sig = ByteVector(global.tx.signInput(inputIndex, input.witnessScript, input.sighashType ?: SigHash.SIGHASH_ALL, input.amount, SigVersion.SIGVERSION_WITNESS_V0, priv))
                         Either.Right(Pair(input.copy(partialSigs = input.partialSigs + (priv.publicKey() to sig)), sig))
                     }
                 }
@@ -456,7 +456,7 @@ public data class Psbt(@JvmField val global: Global, @JvmField val inputs: List<
             }
             else -> {
                 val script = input.witnessScript ?: input.redeemScript ?: pubkeyScript
-                val sig = ByteVector(Transaction.signInput(global.tx, inputIndex, script, input.sighashType ?: SigHash.SIGHASH_ALL, input.amount, SigVersion.SIGVERSION_WITNESS_V0, priv))
+                val sig = ByteVector(global.tx.signInput(inputIndex, script, input.sighashType ?: SigHash.SIGHASH_ALL, input.amount, SigVersion.SIGVERSION_WITNESS_V0, priv))
                 Either.Right(Pair(input.copy(partialSigs = input.partialSigs + (priv.publicKey() to sig)), sig))
             }
         }
@@ -557,7 +557,7 @@ public data class Psbt(@JvmField val global: Global, @JvmField val inputs: List<
         }.unzip()
         val finalTx = global.tx.copy(txIn = finalTxsIn)
         return try {
-            Transaction.correctlySpends(finalTx, utxos.toMap(), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+            finalTx.correctlySpends(utxos.toMap(), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
             Either.Right(finalTx)
         } catch (_: Exception) {
             Either.Left(UpdateFailure.CannotExtractTx("extracted transaction doesn't pass standard script validation"))

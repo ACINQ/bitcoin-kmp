@@ -7,7 +7,7 @@ import fr.acinq.secp256k1.Hex
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertTrue
+import kotlin.test.assertNull
 
 class BtcSerializerTestsCommon {
     @Test
@@ -113,10 +113,14 @@ class BtcSerializerTestsCommon {
             OP_PUSHDATA(ByteArray(0xffff) { 0x01 }, 0x4e), // non-minimal encoding
         ).forEach { serde(it) }
 
-        listOf("04deadbeef", "4c04deadbeef", "4d0400deadbeef", "4e04000000deadbeef").forEach { // all encode "deadbeef"
+        Script.parse("04deadbeef").let { parsed ->
+            assertEquals(1, parsed.size)
+            assertEquals(4, parsed.first().pushSize())
+        }
+        listOf("4c04deadbeef", "4d0400deadbeef", "4e04000000deadbeef").forEach { // non-minimal encoding of "deadbeef"
             val parsed = Script.parse(it)
             assertEquals(1, parsed.size)
-            assertTrue(ScriptElt.isPush(parsed.first(), 4))
+            assertNull(parsed.first().pushSize())
         }
 
         // invalid pushes

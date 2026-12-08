@@ -84,7 +84,7 @@ class TransactionTestsCommon {
                             if (tx.txIn[i].outPoint.isCoinbase) continue
                             val prevOutputScript = prevoutMap.getValue(tx.txIn[i].outPoint)
                             val amount = prevamountMap[tx.txIn[i].outPoint] ?: 0L.toSatoshi()
-                            val ctx = Script.Context(tx, i, amount, listOf())
+                            val ctx = Script.Context(tx, i, amount, SpentOutputs(listOf()))
                             val runner = Script.Runner(ctx, if (valid) verifyFlags.inv() else verifyFlags)
                             if (!runner.verifyScripts(tx.txIn[i].signatureScript, prevOutputScript, tx.txIn[i].witness)) {
                                 throw RuntimeException("tx ${tx.txid} does not spend its input #$i")
@@ -145,10 +145,10 @@ class TransactionTestsCommon {
         val childTx = unsignedChildTx
             .updateWitness(0, Script.witnessPay2wpkh(priv.publicKey(), sig0.byteVector()))
             .updateWitness(1, Script.witnessPay2anchor)
-        Transaction.correctlySpends(childTx, listOf(parentTx), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        childTx.correctlySpends(listOf(parentTx), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
         // The anchor output SHOULD have an empty witness: that is a standardness rule, not a consensus rule, so script
         // verification succeeds but the transaction won't be relayed ("witness stuffing")
-        Transaction.correctlySpends(childTx.updateWitness(1, ScriptWitness(listOf(ByteVector("deadbeef")))), listOf(parentTx), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        childTx.updateWitness(1, ScriptWitness(listOf(ByteVector("deadbeef")))).correctlySpends(listOf(parentTx), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
     }
 
     @Test
@@ -184,7 +184,7 @@ class TransactionTestsCommon {
         val childTx = unsignedChildTx
             .updateWitness(0, Script.witnessPay2wpkh(priv.publicKey(), sig0.byteVector()))
             .updateWitness(1, Script.witnessPay2anchor)
-        Transaction.correctlySpends(childTx, listOf(walletTx, parentTx), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
+        childTx.correctlySpends(listOf(walletTx, parentTx), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS)
     }
 
     @Test

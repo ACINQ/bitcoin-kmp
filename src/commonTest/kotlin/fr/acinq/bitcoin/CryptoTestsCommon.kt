@@ -18,6 +18,7 @@ package fr.acinq.bitcoin
 
 import fr.acinq.secp256k1.Hex
 import fr.acinq.secp256k1.Secp256k1
+import fr.acinq.secp256k1.Secp256k1Exception
 import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
@@ -193,6 +194,109 @@ class CryptoTestsCommon {
         sig[4] = 0x20
 
         assertEquals(ByteVector64.Zeroes, Crypto.decodeSignatureLax(sig))
+    }
+
+
+    /** Strict (BIP 66) DER encoding of (r, s), without sighash byte. */
+    private fun der(r: ByteArray, s: ByteArray): ByteArray {
+        fun int(x: ByteArray): ByteArray {
+            val v = x.dropWhile { it == 0.toByte() }.toByteArray().let { if (it.isEmpty()) byteArrayOf(0) else it }
+            val padded = if (v[0] < 0) byteArrayOf(0) + v else v
+            return byteArrayOf(0x02, padded.size.toByte()) + padded
+        }
+        val body = int(r) + int(s)
+        return byteArrayOf(0x30, body.size.toByte()) + body
+    }
+
+    private val priv = PrivateKey.fromHex("0101010101010101010101010101010101010101010101010101010101010101")
+    private val pub = priv.publicKey()
+
+    // secp256k1 curve order.
+    private val n = Hex.decode("fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141")
+    private val nMinusOne = Hex.decode("fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364140")
+    private val max = ByteArray(32) { 0xff.toByte() }
+    private val one = byteArrayOf(0x01)
+
+    private val overflowing = mapOf(
+        "r = 2^256-1" to der(max, one),
+        "r = n" to der(n, one),
+        "s = 2^256-1" to der(one, max),
+        "s = n" to der(one, n),
+        "r = s = 2^256-1" to der(max, max),
+    )
+
+    @Test
+    fun `overflowing signatures are strictly DER-encoded and low-S`() {
+        // This is what makes the issue reachable: the encoding checks accept these signatures.
+        overflowing.forEach { (name, sig) ->
+            assertTrue(Crypto.isDERSignature(sig + SigHash.SIGHASH_ALL.toByte()), name)
+            assertTrue(Crypto.checkSignatureEncoding(sig + SigHash.SIGHASH_ALL.toByte(), ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS), name)
+        }
+    }
+
+    @Test
+    fun `decodeSignatureLax returns an invalid signature for overflowing scalars`() {
+        overflowing.forEach { (name, sig) -> assertEquals(ByteVector64.Zeroes, Crypto.decodeSignatureLax(sig), name) }
+        // Boundary: n - 1 is a valid scalar and must be kept as is.
+        assertEquals(ByteVector64(nMinusOne + ByteArray(31) + one), Crypto.decodeSignatureLax(der(nMinusOne, one)))
+        assertEquals(ByteVector64(ByteArray(31) + one + nMinusOne), Crypto.decodeSignatureLax(der(one, nMinusOne)))
+    }
+
+    private data class Spend(val name: String, val scriptPubKey: ByteVector, val scriptSig: ByteVector, val witness: ScriptWitness)
+
+    /** Scripts that succeed iff the signature check *fails* (without NULLFAIL). */
+    private fun spends(sig: ByteArray): List<Spend> {
+        val sigWithHashType = sig + SigHash.SIGHASH_ALL.toByte()
+        val checkSigNot = listOf(OP_PUSHDATA(pub), OP_CHECKSIG, OP_NOT)
+        val checkMultiSigNot = listOf(OP_1, OP_PUSHDATA(pub), OP_1, OP_CHECKMULTISIG, OP_NOT)
+        return listOf(
+            Spend("legacy checksig", Script.write(checkSigNot).byteVector(), Script.write(listOf(OP_PUSHDATA(sigWithHashType))).byteVector(), ScriptWitness.empty),
+            Spend("legacy checkmultisig", Script.write(checkMultiSigNot).byteVector(), Script.write(listOf(OP_0, OP_PUSHDATA(sigWithHashType))).byteVector(), ScriptWitness.empty),
+            Spend("p2wsh checksig", Script.write(Script.pay2wsh(checkSigNot)).byteVector(), ByteVector.empty, ScriptWitness(listOf(sigWithHashType.byteVector(), Script.write(checkSigNot).byteVector()))),
+            Spend("p2wsh checkmultisig", Script.write(Script.pay2wsh(checkMultiSigNot)).byteVector(), ByteVector.empty, ScriptWitness(listOf(ByteVector.empty, sigWithHashType.byteVector(), Script.write(checkMultiSigNot).byteVector()))),
+        )
+    }
+
+    private fun verify(spend: Spend, flags: Int): Result<Boolean> {
+        val prevTx = Transaction(2, listOf(TxIn(OutPoint(TxId(ByteVector32.One), 0), ByteVector.empty, 0)), listOf(TxOut(100_000.sat(), spend.scriptPubKey)), 0)
+        val tx = Transaction(2, listOf(TxIn(OutPoint(prevTx, 0), spend.scriptSig, 0, spend.witness)), listOf(TxOut(90_000.sat(), Script.write(Script.pay2wpkh(pub)).byteVector())), 0)
+        val runner = Script.Runner(Script.Context(tx, 0, prevTx.txOut[0].amount, SpentOutputs(prevTx.txOut)), flags)
+        return runCatching { runner.verifyScripts(spend.scriptSig, spend.scriptPubKey, spend.witness) }
+    }
+
+    // Consensus flags, plus the encoding checks that the overflowing signatures satisfy, but without NULLFAIL.
+    private val flagsWithoutNullFail = ScriptFlags.MANDATORY_SCRIPT_VERIFY_FLAGS or ScriptFlags.SCRIPT_VERIFY_LOW_S or ScriptFlags.SCRIPT_VERIFY_STRICTENC
+
+    @Test
+    fun `overflowing signature makes signature checks fail without error`() {
+        overflowing.forEach { (name, sig) ->
+            spends(sig).forEach { spend ->
+                val result = verify(spend, flagsWithoutNullFail)
+                result.exceptionOrNull()?.let { fail("$name / ${spend.name}: unexpected ${it::class.simpleName}: ${it.message}") }
+                assertTrue(result.getOrThrow(), "$name / ${spend.name}")
+            }
+        }
+    }
+
+    @Test
+    fun `overflowing signature is rejected by NULLFAIL with a script error`() {
+        overflowing.forEach { (name, sig) ->
+            spends(sig).forEach { spend ->
+                val result = verify(spend, flagsWithoutNullFail or ScriptFlags.SCRIPT_VERIFY_NULLFAIL)
+                assertFalse(result.exceptionOrNull() is Secp256k1Exception, "$name / ${spend.name}: ${result.exceptionOrNull()}")
+                assertFalse(result.getOrDefault(false), "$name / ${spend.name}")
+            }
+        }
+    }
+
+    @Test
+    fun `in-range invalid signature behaves the same way`() {
+        // Control case: (n - 1, 1) is a valid pair of scalars that doesn't verify. This already works and gives the
+        // behaviour expected for overflowing signatures.
+        spends(der(nMinusOne, one)).forEach { spend ->
+            assertTrue(verify(spend, flagsWithoutNullFail).getOrThrow(), spend.name)
+            assertFalse(verify(spend, flagsWithoutNullFail or ScriptFlags.SCRIPT_VERIFY_NULLFAIL).getOrDefault(false), spend.name)
+        }
     }
 
     @Test

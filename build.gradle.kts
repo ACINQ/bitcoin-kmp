@@ -13,7 +13,7 @@ plugins {
 val currentOs = org.gradle.internal.os.OperatingSystem.current()
 
 group = "fr.acinq.bitcoin"
-version = "0.34.1-SNAPSHOT"
+version = "0.34.1"
 
 repositories {
     mavenCentral()

@@ -410,4 +410,41 @@ class CryptoTestsCommon {
         }
     }
 
+    @Test
+    fun `parse public keys`() {
+        val compressed = PublicKey.Generator.value.toByteArray()
+        val uncompressed = Hex.decode("0479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8")
+        // y is even, so the hybrid prefix is 06
+        val hybrid = uncompressed.copyOf().also { it[0] = 6 }
+        assertEquals(PublicKey.Generator, PublicKey.parse(compressed))
+        assertEquals(PublicKey.Generator, PublicKey.parse(uncompressed))
+        assertEquals(PublicKey.Generator, PublicKey.parse(hybrid))
+        val negUncompressed = Secp256k1.pubKeyNegate(uncompressed)
+        val negHybrid = negUncompressed.copyOf().also { it[0] = 7 }
+        assertEquals(-PublicKey.Generator, PublicKey.parse(negUncompressed))
+        assertEquals(-PublicKey.Generator, PublicKey.parse(negHybrid))
+
+        // the returned public key does not share the caller's array
+        val input = compressed.copyOf()
+        val pub = PublicKey.parse(input)
+        input[1] = 0
+        assertEquals(PublicKey.Generator, pub)
+
+        val invalid = listOf(
+            ByteArray(0),
+            ByteArray(10) { 1 },
+            ByteArray(33),
+            compressed.copyOf().also { it[0] = 4 },
+            compressed + byteArrayOf(1),
+            compressed.copyOf(32),
+            uncompressed.copyOf().also { it[0] = 5 },
+            uncompressed.copyOf().also { it[0] = 2 },
+            uncompressed + byteArrayOf(0),
+            uncompressed.copyOf(64),
+        )
+        invalid.forEach {
+            assertFailsWith<IllegalArgumentException>(Hex.encode(it)) { PublicKey.parse(it) }
+            assertFailsWith<IllegalArgumentException>(Hex.encode(it)) { PublicKey.compress(it) }
+        }
+    }
 }

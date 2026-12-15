@@ -123,14 +123,19 @@ public data class PublicKey(@JvmField val value: ByteVector) {
         @JvmStatic
         public fun parse(pub: ByteArray): PublicKey = PublicKey(compress(pub))
 
+        /**
+         * @param pub public key in compressed (33 bytes, prefix 02 or 03), uncompressed (65 bytes, prefix 04) or hybrid (65 bytes, prefix 06 or 07) form.
+         * @return the compressed form of this public key: the point itself is not validated, use [PublicKey.isValid] for that.
+         */
         @JvmStatic
         public fun compress(pub: ByteArray): ByteArray = when {
-            Crypto.isPubKeyCompressed(pub) -> pub
-            else -> {
+            Crypto.isPubKeyCompressed(pub) -> pub.copyOf()
+            pub.size == 65 && (pub[0] == 4.toByte() || pub[0] == 6.toByte() || pub[0] == 7.toByte()) -> {
                 val compressed = pub.copyOf(33)
                 compressed[0] = if (pub.last() % 2 == 0) 2.toByte() else 3.toByte()
                 compressed
             }
+            else -> throw IllegalArgumentException("invalid public key encoding")
         }
 
         @JvmStatic

@@ -26,6 +26,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFailsWith
 
 class DeterministicWalletTestsCommon {
 
@@ -341,6 +342,33 @@ class DeterministicWalletTestsCommon {
                 assertEquals(decodedPub.chaincode, pub.chaincode)
                 assertContentEquals(decodedPub.publicKey.value.toByteArray(), pub.publicKey.value.toByteArray())
             }
+        }
+    }
+
+    @Test
+    fun `maximum derivation depth`() {
+        val m = generate(ByteVector("000102030405060708090a0b0c0d0e0f"))
+        val priv = m.derivePrivateKey(List(255) { 0L })
+        assertEquals(255, priv.depth)
+        assertFailsWith<IllegalArgumentException> { priv.derivePrivateKey(0L) }
+        assertFailsWith<IllegalArgumentException> { priv.derivePrivateKey(hardened(0)) }
+        val pub = priv.extendedPublicKey
+        assertEquals(255, pub.depth)
+        assertFailsWith<IllegalArgumentException> { pub.derivePublicKey(0L) }
+        assertEquals(pub, m.extendedPublicKey.derivePublicKey(List(255) { 0L }))
+
+        // keys at depth 255 can be encoded and decoded
+        val (_, decodedPriv) = DeterministicWallet.ExtendedPrivateKey.decode(priv.encode(DeterministicWallet.xprv))
+        assertEquals(priv.copy(path = decodedPriv.path), decodedPriv)
+        assertEquals(255, decodedPriv.depth)
+        val (_, decodedPub) = DeterministicWallet.ExtendedPublicKey.decode(pub.encode(DeterministicWallet.xpub))
+        assertEquals(pub.copy(path = decodedPub.path), decodedPub)
+        assertEquals(255, decodedPub.depth)
+
+        // keys with an out-of-range depth cannot be created
+        listOf(-1, 256, 257).forEach { depth ->
+            assertFailsWith<IllegalArgumentException> { priv.copy(depth = depth) }
+            assertFailsWith<IllegalArgumentException> { pub.copy(depth = depth) }
         }
     }
 

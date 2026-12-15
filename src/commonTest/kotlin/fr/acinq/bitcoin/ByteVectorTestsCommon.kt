@@ -130,4 +130,18 @@ class ByteVectorTestsCommon {
         assertEquals(ByteVector64(v2).update(5, 0x00).toHex(), "000102030400060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f")
     }
 
+    @Test
+    fun `create fixed-size byte vectors from byte vector slices`() {
+        val bytes = ByteVector(ByteArray(128) { it.toByte() })
+        assertEquals(ByteVector32(bytes.toByteArray().copyOfRange(10, 42)), ByteVector32(bytes.slice(10, 42)))
+        assertEquals(ByteVector64(bytes.toByteArray().copyOfRange(10, 74)), ByteVector64(bytes.slice(10, 74)))
+        // longer inputs are truncated
+        assertEquals(ByteVector32(bytes.slice(10, 42)), ByteVector32(bytes.slice(10, 50)))
+        assertEquals(ByteVector64(bytes.slice(10, 74)), ByteVector64(bytes.slice(10, 80)))
+        // shorter inputs are rejected, even if the underlying array is large enough
+        assertFailsWith<IllegalArgumentException> { ByteVector32(bytes.take(10)) }
+        assertFailsWith<IllegalArgumentException> { ByteVector32(bytes.slice(10, 41)) }
+        assertFailsWith<IllegalArgumentException> { ByteVector64(bytes.take(10)) }
+        assertFailsWith<IllegalArgumentException> { ByteVector64(bytes.slice(10, 73)) }
+    }
 }

@@ -211,14 +211,14 @@ public abstract class BtcSerializer<T> {
             val length = varint(input)
             require(length <= Int.MAX_VALUE.toULong()) { "varstring length $length exceeds maximum" }
             val bytes = bytes(input, length.toInt())
-            val chars = bytes.map { it.toInt().toChar() }.toCharArray()
-            return chars.concatToString()
+            return bytes.decodeToString(throwOnInvalidSequence = true)
         }
 
         @JvmStatic
         public fun writeVarstring(input: String, out: Output) {
-            writeVarint(input.length, out)
-            writeBytes(input.encodeToByteArray(), out)
+            val bytes = input.encodeToByteArray()
+            writeVarint(bytes.size, out)
+            writeBytes(bytes, out)
         }
 
         @JvmStatic

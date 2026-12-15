@@ -116,8 +116,9 @@ public object Base58 {
         // Process the characters.
         while (psz < input.length && !input[psz].isWhitespace()) {
             // Decode base58 character
-            var carry = mapBase58[input[psz].code]
-            require(carry != -1)
+            val code = input[psz].code
+            require(code < mapBase58.size && mapBase58[code] != -1) { "invalid base58 character '${input[psz]}'" }
+            var carry = mapBase58[code]
             var i = 0
             var it = b256.size - 1
             while ((carry != 0 || i < length) && (it >= 0)) {

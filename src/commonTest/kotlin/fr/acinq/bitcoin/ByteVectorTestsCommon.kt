@@ -117,15 +117,15 @@ class ByteVectorTestsCommon {
 
     @Test
     fun `to byteVector32 and byteVector64`() {
-        val v1 = ByteVector.fromHex("000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f000000")
+        val v1 = ByteVector.fromHex("000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f")
         assertEquals(ByteVector32(v1).toHex(), "000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f")
         assertEquals(ByteVector32(v1).reversed().toHex(), "0f0e0d0c0b0a090807060504030201000f0e0d0c0b0a09080706050403020100")
-        assertEquals(ByteVector32(v1.reversed()).toHex(), "0000000f0e0d0c0b0a090807060504030201000f0e0d0c0b0a09080706050403")
+        assertEquals(ByteVector32(v1.reversed()).toHex(), "0f0e0d0c0b0a090807060504030201000f0e0d0c0b0a09080706050403020100")
         assertEquals(ByteVector32(v1).update(5, 0x00).toHex(), "000102030400060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f")
 
-        val v2 = ByteVector.fromHex("000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f00000000")
+        val v2 = ByteVector.fromHex("000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f")
         assertEquals(ByteVector64(v2).toHex(), "000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f")
-        assertEquals(ByteVector64(v2.reversed()).toHex(), "000000000f0e0d0c0b0a090807060504030201000f0e0d0c0b0a090807060504030201000f0e0d0c0b0a090807060504030201000f0e0d0c0b0a090807060504")
+        assertEquals(ByteVector64(v2.reversed()).toHex(), "0f0e0d0c0b0a090807060504030201000f0e0d0c0b0a090807060504030201000f0e0d0c0b0a090807060504030201000f0e0d0c0b0a09080706050403020100")
         assertEquals(ByteVector64(v2).reversed().toHex(), "0f0e0d0c0b0a090807060504030201000f0e0d0c0b0a090807060504030201000f0e0d0c0b0a090807060504030201000f0e0d0c0b0a09080706050403020100")
         assertEquals(ByteVector64(v2).update(5, 0x00).toHex(), "000102030400060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f")
     }
@@ -135,13 +135,14 @@ class ByteVectorTestsCommon {
         val bytes = ByteVector(ByteArray(128) { it.toByte() })
         assertEquals(ByteVector32(bytes.toByteArray().copyOfRange(10, 42)), ByteVector32(bytes.slice(10, 42)))
         assertEquals(ByteVector64(bytes.toByteArray().copyOfRange(10, 74)), ByteVector64(bytes.slice(10, 74)))
-        // longer inputs are truncated
-        assertEquals(ByteVector32(bytes.slice(10, 42)), ByteVector32(bytes.slice(10, 50)))
-        assertEquals(ByteVector64(bytes.slice(10, 74)), ByteVector64(bytes.slice(10, 80)))
-        // shorter inputs are rejected, even if the underlying array is large enough
+        // inputs that are not exactly 32/64 bytes long are rejected, even if the underlying array is large enough
         assertFailsWith<IllegalArgumentException> { ByteVector32(bytes.take(10)) }
         assertFailsWith<IllegalArgumentException> { ByteVector32(bytes.slice(10, 41)) }
+        assertFailsWith<IllegalArgumentException> { ByteVector32(bytes.slice(10, 43)) }
+        assertFailsWith<IllegalArgumentException> { ByteVector32(bytes) }
         assertFailsWith<IllegalArgumentException> { ByteVector64(bytes.take(10)) }
         assertFailsWith<IllegalArgumentException> { ByteVector64(bytes.slice(10, 73)) }
+        assertFailsWith<IllegalArgumentException> { ByteVector64(bytes.slice(10, 75)) }
+        assertFailsWith<IllegalArgumentException> { ByteVector64(bytes) }
     }
 }

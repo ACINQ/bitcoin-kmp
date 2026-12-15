@@ -53,7 +53,7 @@ class ScriptTestsCommon {
             runTest(it.jsonArray)
             count += 1
         }
-        assertEquals(1280, count)
+        assertEquals(1284, count)
     }
 
 

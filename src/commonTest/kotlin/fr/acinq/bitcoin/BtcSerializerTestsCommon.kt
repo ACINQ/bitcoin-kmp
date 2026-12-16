@@ -6,6 +6,7 @@ import fr.acinq.bitcoin.io.ByteArrayOutput
 import fr.acinq.secp256k1.Hex
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
@@ -163,5 +164,25 @@ class BtcSerializerTestsCommon {
         assertFailsWith<IllegalArgumentException> {
             TxIn.read(Hex.decode(hex))
         }
+    }
+
+    @Test
+    fun `read and write varstring`() {
+        listOf(
+            "" to "00",
+            "/Satoshi:27.0.0/" to "102f5361746f7368693a32372e302e302f",
+            "\u00e9" to "02c3a9",
+            "\u20ac" to "03e282ac",
+            "\ud83d\ude00" to "04f09f9880",
+        ).forEach { (str, hex) ->
+            val out = ByteArrayOutput()
+            BtcSerializer.writeVarstring(str, out)
+            assertEquals(hex, Hex.encode(out.toByteArray()))
+            val input = ByteArrayInput(Hex.decode(hex))
+            assertEquals(str, BtcSerializer.varstring(input))
+            assertEquals(0, input.availableBytes)
+        }
+        // invalid utf-8
+        assertFails { BtcSerializer.varstring(ByteArrayInput(Hex.decode("01c3"))) }
     }
 }

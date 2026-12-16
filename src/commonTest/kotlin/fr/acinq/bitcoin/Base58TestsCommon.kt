@@ -18,6 +18,7 @@ package fr.acinq.bitcoin
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class Base58TestsCommon {
     @Test
@@ -26,5 +27,14 @@ class Base58TestsCommon {
         assertEquals("1", Base58.encode(ByteArray(1)))
         assertEquals("1111111", Base58.encode(ByteArray(7)))
         assertEquals("", Base58.encode(ByteArray(0)))
+    }
+
+    @Test
+    fun `reject invalid characters`() {
+        // characters that are not in the base58 alphabet, including characters outside of the latin-1 range
+        listOf("0", "O", "I", "l", "+", "/", "\u00e9", "\u0100", "\u20ac", "\ud83d\ude00").forEach {
+            assertFailsWith<IllegalArgumentException>(it) { Base58.decode("1A$it") }
+            assertFailsWith<IllegalArgumentException>(it) { Base58Check.decode("1A$it") }
+        }
     }
 }

@@ -31,15 +31,19 @@ import kotlin.jvm.JvmStatic
 public object DeterministicWallet {
     public const val hardenedKeyIndex: Long = 0x80000000L
 
-    /** Child numbers are unsigned 32-bit integers: values outside that range would be silently truncated when serialized. */
-    internal fun isValidChildNumber(index: Long): Boolean = index in 0..0xFFFFFFFFL
-
     @JvmStatic
     public fun hardened(index: Long): Long {
         require(index in 0 until hardenedKeyIndex) { "hardened index must be between 0 and 2^31 - 1" }
         return hardenedKeyIndex + index
     }
 
+    /**
+     * Child numbers should be unsigned 32-bit integers, but we don't reject values outside that range when deriving keys:
+     * some applications have used them (for example, lightning-kmp used random 64-bit values in funding key paths) and must
+     * still derive the same keys. Such values are derived using their low 32 bits, but are hardened only if they are greater
+     * than or equal to 2^31 as 64-bit signed values: negative values use the non-hardened formula, and values above 2^32 use
+     * the hardened formula, whatever their low 32 bits are.
+     */
     @JvmStatic
     public fun isHardened(index: Long): Boolean = index >= hardenedKeyIndex
 
@@ -65,7 +69,6 @@ public object DeterministicWallet {
          * @return the derived private key at the specified index
          */
         public fun derivePrivateKey(index: Long): ExtendedPrivateKey {
-            require(isValidChildNumber(index)) { "child number must be between 0 and 2^32 - 1" }
             val I = if (isHardened(index)) {
                 val data = arrayOf(0.toByte()).toByteArray() + secretkeybytes.toByteArray() + Pack.writeInt32BE(index.toInt())
                 Crypto.hmac512(chaincode.toByteArray(), data)
@@ -158,7 +161,6 @@ public object DeterministicWallet {
          * @return the derived public key at the specified index
          */
         public fun derivePublicKey(index: Long): ExtendedPublicKey {
-            require(isValidChildNumber(index)) { "child number must be between 0 and 2^32 - 1" }
             require(!isHardened(index)) { "Cannot derive public keys from public hardened keys" }
 
             val I = Crypto.hmac512(
@@ -271,9 +273,7 @@ public object DeterministicWallet {
 public data class KeyPath(@JvmField val path: List<Long>) {
     public constructor(path: String) : this(computePath(path))
 
-    init {
-        require(path.all { DeterministicWallet.isValidChildNumber(it) }) { "child numbers must be between 0 and 2^32 - 1" }
-    }
+    // We don't check that path components are unsigned 32-bit integers: see [DeterministicWallet.isHardened].
 
     public val lastChildNumber: Long get() = if (path.isEmpty()) 0L else path.last()
 

@@ -26,6 +26,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertNotEquals
 
 class DeterministicWalletTestsCommon {
 
@@ -298,7 +299,7 @@ class DeterministicWalletTestsCommon {
     }
 
     @Test
-    fun `reject child numbers that are not unsigned 32-bit integers`() {
+    fun `reject hardened indexes and key path components that are not between 0 and 2^31 - 1`() {
         assertEquals(0x80000000L, hardened(0))
         assertEquals(0xFFFFFFFFL, hardened(0x7FFFFFFFL))
         listOf(-1L, 0x80000000L).forEach { index -> assertFails { hardened(index) } }
@@ -309,14 +310,45 @@ class DeterministicWalletTestsCommon {
         listOf("m/2147483648'", "m/2147483648h", "m/2147483648", "m/4294967296", "m/-1", "m/-1'", "m//1", "m/'", "m/0''").forEach { path ->
             assertFails { KeyPath(path) }
         }
-        listOf(-1L, 0x100000000L).forEach { index -> assertFails { KeyPath(listOf(index)) } }
 
         val master = generate(ByteVector("000102030405060708090a0b0c0d0e0f"))
-        listOf(-1L, 0x100000000L, 0x100000001L).forEach { index ->
-            assertFails { master.derivePrivateKey(index) }
-            assertFails { master.extendedPublicKey.derivePublicKey(index) }
-        }
         assertEquals(KeyPath("m/2147483647'"), master.derivePrivateKey(0xFFFFFFFFL).path)
+    }
+
+    @Test
+    fun `derive keys from legacy key paths with child numbers that are not unsigned 32-bit integers`() {
+        // lightning-kmp used random 64-bit values in funding key paths: we must keep deriving the same keys for those paths.
+        // Reference values were computed with bitcoin-kmp 0.26.0, which didn't check child numbers.
+        val master = generate(ByteVector("000102030405060708090a0b0c0d0e0f"))
+        val legacyPath = KeyPath(
+            listOf(
+                0xFEDCBA9812345678uL.toLong(), // negative, bit 31 not set: non-hardened
+                0xFEDCBA98DEADBEEFuL.toLong(), // negative, bit 31 set: non-hardened
+                0x0123456712345678L, // above 2^32, bit 31 not set: hardened
+                0x01234567DEADBEEFL, // above 2^32, bit 31 set: hardened
+            )
+        )
+        val expected = listOf(
+            Triple("deb89631623eecc70049165a024d4cfe328665b8ba18bf174abe019c8ea2ee9e", "2570160d2d9cf57cea0c11597c971bff932d5d541c122c727283b8c402585a3e", "03a1424e6ac7c6137f3221da98f5b60b543b02b9027e5757a470f770e4f8991359"),
+            Triple("9dbacae71e6d7d0dfc0554e81837b5b0d6bbb8ef331ba94a5f94906342143999", "74c8536cd9dad1aa442f5f54ad063d2cfe8b7f17b0b7f43d40da2918ede2e2f0", "021c19a0151ceb603dbe8f16ca819e5c351bf19d0fc0a853dda1e77ef0d7910d3c"),
+            Triple("0acb10f9ca21cf6d24493cec91a2149201f5accc85576638fc21ba95f2404bbf", "8d7b8c31e8fb8695f671f942cb165bbdfb644a2108cdc1f983e644ba14adfaf8", "03b8690219cbf4cf264aeeed1ea0e8404c3314cbe237d8bd311fb5fc81384c71a8"),
+            Triple("31783be59a0e310cc48afdc3ff9957bf2d4c398059ace6aede69be12125a91d5", "de2d2b6904dfc0ad1bf41aaedf440e8053281a7bb9a38e2edbe5c16fc4fbb826", "02459fe9b5b2fb909f16276ea516fb62c4f57c4e4cc755d7f6fd476051d0837c5d"),
+        )
+        var key = master
+        legacyPath.path.zip(expected).forEach { (index, ref) ->
+            key = key.derivePrivateKey(index)
+            assertEquals(ref.first, key.privateKey.value.toHex())
+            assertEquals(ref.second, key.chaincode.toHex())
+            assertEquals(ref.third, key.publicKey.toHex())
+        }
+        assertEquals(key, master.derivePrivateKey(legacyPath))
+        assertEquals(legacyPath, key.path)
+        // Negative values use the non-hardened formula, so we can also derive them from the extended public key.
+        assertEquals(PublicKey.fromHex(expected[1].third), master.extendedPublicKey.derivePublicKey(KeyPath(legacyPath.path.take(2))).publicKey)
+        // Values above 2^32 are hardened.
+        assertFails { master.extendedPublicKey.derivePublicKey(0x0123456712345678L) }
+        // Using only the low 32 bits of each value would derive different keys.
+        assertNotEquals(key.privateKey, master.derivePrivateKey(KeyPath(legacyPath.path.map { it and 0xFFFFFFFFL })).privateKey)
     }
 
     @Test

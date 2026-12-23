@@ -465,6 +465,7 @@ public data class Psbt(@JvmField val global: Global, @JvmField val inputs: List<
     /**
      * Implements the PSBT finalizer role: finalizes a given segwit input.
      * This will clear all fields from the input except the utxo, scriptSig, scriptWitness and unknown entries.
+     * This will fail if the input specifies a sighash type and contains signatures that don't match it.
      *
      * @param outPoint input that should be finalized.
      * @param scriptWitness witness script.
@@ -479,6 +480,7 @@ public data class Psbt(@JvmField val global: Global, @JvmField val inputs: List<
     /**
      * Implements the PSBT finalizer role: finalizes a given segwit input.
      * This will clear all fields from the input except the utxo, scriptSig, scriptWitness and unknown entries.
+     * This will fail if the input specifies a sighash type and contains signatures that don't match it.
      *
      * @param inputIndex index of the input that should be finalized.
      * @param scriptWitness witness script.
@@ -490,6 +492,7 @@ public data class Psbt(@JvmField val global: Global, @JvmField val inputs: List<
             is Input.PartiallySignedInputWithoutUtxo -> Either.Left(UpdateFailure.CannotFinalizeInput(inputIndex, "cannot finalize: input is missing utxo details"))
             is Input.NonWitnessInput.PartiallySignedNonWitnessInput -> Either.Left(UpdateFailure.CannotFinalizeInput(inputIndex, "cannot finalize: input is a non-segwit input"))
             is Input.WitnessInput.PartiallySignedWitnessInput -> {
+                if (!signaturesMatchSighashType(input)) return Either.Left(UpdateFailure.CannotFinalizeInput(inputIndex, "cannot finalize: signatures don't match the input's sighash type"))
                 val scriptSig = input.redeemScript?.let { script -> listOf(OP_PUSHDATA(Script.write(script))) } // p2sh-embedded segwit
                 val finalizedInput = Input.WitnessInput.FinalizedWitnessInput(input.txOut, input.nonWitnessUtxo, scriptWitness, scriptSig, input.ripemd160, input.sha256, input.hash160, input.hash256, input.unknown)
                 Either.Right(this.copy(inputs = this.inputs.updated(inputIndex, finalizedInput)))
@@ -501,6 +504,7 @@ public data class Psbt(@JvmField val global: Global, @JvmField val inputs: List<
     /**
      * Implements the PSBT finalizer role: finalizes a given non-segwit input.
      * This will clear all fields from the input except the utxo, scriptSig and unknown entries.
+     * This will fail if the input specifies a sighash type and contains signatures that don't match it.
      *
      * @param outPoint input that should be finalized.
      * @param scriptSig signature script.
@@ -515,6 +519,7 @@ public data class Psbt(@JvmField val global: Global, @JvmField val inputs: List<
     /**
      * Implements the PSBT finalizer role: finalizes a given non-segwit input.
      * This will clear all fields from the input except the utxo, scriptSig and unknown entries.
+     * This will fail if the input specifies a sighash type and contains signatures that don't match it.
      *
      * @param inputIndex index of the input that should be finalized.
      * @param scriptSig signature script.
@@ -526,11 +531,24 @@ public data class Psbt(@JvmField val global: Global, @JvmField val inputs: List<
             is Input.PartiallySignedInputWithoutUtxo -> Either.Left(UpdateFailure.CannotFinalizeInput(inputIndex, "cannot finalize: input is missing utxo details"))
             is Input.WitnessInput.PartiallySignedWitnessInput -> Either.Left(UpdateFailure.CannotFinalizeInput(inputIndex, "cannot finalize: input is a segwit input"))
             is Input.NonWitnessInput.PartiallySignedNonWitnessInput -> {
+                if (!signaturesMatchSighashType(input)) return Either.Left(UpdateFailure.CannotFinalizeInput(inputIndex, "cannot finalize: signatures don't match the input's sighash type"))
                 val finalizedInput = Input.NonWitnessInput.FinalizedNonWitnessInput(input.inputTx, input.outputIndex, scriptSig, input.ripemd160, input.sha256, input.hash160, input.hash256, input.unknown)
                 Either.Right(this.copy(inputs = this.inputs.updated(inputIndex, finalizedInput)))
             }
             else -> Either.Left(UpdateFailure.CannotFinalizeInput(inputIndex, ("cannot finalize: input has already been finalized")))
         }
+    }
+
+    /** BIP 174: finalizers must fail to finalize an input that specifies a sighash type if any of its signatures doesn't match it. */
+    private fun signaturesMatchSighashType(input: Input): Boolean {
+        val sighashType = input.sighashType ?: return true
+        fun endsWithSighashType(sig: ByteVector): Boolean = !sig.isEmpty() && (sig[sig.size() - 1].toInt() and 0xff) == sighashType
+        val taprootSigMatches = when (val sig = input.taprootKeySignature) {
+            null -> true
+            // BIP 341: SIGHASH_DEFAULT is implied by a 64-byte signature, other types are appended to it.
+            else -> if (sighashType == SigHash.SIGHASH_DEFAULT) sig.size() == 64 else sig.size() == 65 && endsWithSighashType(sig)
+        }
+        return taprootSigMatches && input.partialSigs.values.all { endsWithSighashType(it) }
     }
 
     /**

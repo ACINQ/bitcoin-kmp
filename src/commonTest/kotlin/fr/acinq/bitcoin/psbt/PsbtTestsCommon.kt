@@ -23,6 +23,8 @@ import fr.acinq.bitcoin.SigHash.SIGHASH_DEFAULT
 import fr.acinq.bitcoin.SigHash.SIGHASH_NONE
 import fr.acinq.bitcoin.SigHash.SIGHASH_SINGLE
 import fr.acinq.bitcoin.crypto.Pack
+import fr.acinq.bitcoin.io.ByteArrayInput
+import fr.acinq.bitcoin.io.ByteArrayOutput
 import fr.acinq.bitcoin.utils.Either
 import fr.acinq.bitcoin.utils.flatMap
 import fr.acinq.secp256k1.Hex
@@ -1631,6 +1633,86 @@ class PsbtTestsCommon {
             spendingTx.signInput(0, Script.pay2pkh(pubKey), SIGHASH_ALL, 100000.sat(), SigVersion.SIGVERSION_WITNESS_V0, privKey)
         )
         assertEquals(expectedSig, signResult.right!!.sig)
+    }
+
+    @Test
+    fun `sign segwit inputs that only provide the previous transaction`() {
+        val priv = PrivateKey(ByteVector32("0101010101010101010101010101010101010101010101010101010101010101"))
+        val pub = priv.publicKey()
+        val p2wpkh = Script.pay2wpkh(pub)
+        val multisig = Script.createMultiSigMofN(1, listOf(pub))
+        val p2wsh = Script.pay2wsh(multisig)
+        val p2tr = Script.pay2tr(pub.xOnly(), Crypto.TaprootTweak.KeyPathTweak)
+
+        fun check(script: List<ScriptElt>, redeemScript: List<ScriptElt>?, witnessScript: List<ScriptElt>?, internalKey: XonlyPublicKey?, witness: (ByteVector) -> ScriptWitness) {
+            val inputTx = Transaction(2, listOf(TxIn(OutPoint(TxHash(ByteVector32.One), 0), TxIn.SEQUENCE_FINAL)), listOf(TxOut(100_000.sat(), script)), 0)
+            val tx = Transaction(2, listOf(TxIn(OutPoint(inputTx, 0), TxIn.SEQUENCE_FINAL)), listOf(TxOut(90_000.sat(), p2wpkh)), 0)
+            val withWitnessUtxo = Psbt(tx).updateWitnessInputTx(inputTx, 0, redeemScript, witnessScript, taprootInternalKey = internalKey).right!!
+            // BIP 174: PSBT_IN_NON_WITNESS_UTXO "can be present for inputs that spend segwit outputs", with or without PSBT_IN_WITNESS_UTXO.
+            val withoutWitnessUtxo = editFirstInput(withWitnessUtxo) { entries -> entries.filter { it.first[0] != 0x01.toByte() } }
+            val psbt = Psbt.read(withoutWitnessUtxo).right!!
+            assertEquals(inputTx, psbt.inputs[0].nonWitnessUtxo)
+            assertEquals(witnessScript, psbt.inputs[0].witnessScript)
+            assertEquals(internalKey, psbt.inputs[0].taprootInternalKey)
+            val signed = psbt.sign(priv, 0).right!!
+            val finalTx = signed.psbt.finalizeWitnessInput(0, witness(signed.sig)).flatMap { it.extract() }.right
+            assertNotNull(finalTx)
+        }
+
+        check(p2wpkh, null, null, null) { Script.witnessPay2wpkh(pub, it) }
+        check(Script.pay2sh(p2wpkh), p2wpkh, null, null) { Script.witnessPay2wpkh(pub, it) }
+        check(p2wsh, null, multisig, null) { ScriptWitness(listOf(ByteVector.empty, it, Script.write(multisig).byteVector())) }
+        check(Script.pay2sh(p2wsh), p2wsh, multisig, null) { ScriptWitness(listOf(ByteVector.empty, it, Script.write(multisig).byteVector())) }
+        check(p2tr, null, null, pub.xOnly()) { ScriptWitness(listOf(it)) }
+    }
+
+    @Test
+    fun `do not sign segwit outputs as non-segwit inputs`() {
+        val priv = PrivateKey(ByteVector32("0101010101010101010101010101010101010101010101010101010101010101"))
+        val p2wpkh = Script.pay2wpkh(priv.publicKey())
+        for ((script, redeemScript) in listOf(p2wpkh to null, Script.pay2sh(p2wpkh) to p2wpkh)) {
+            val inputTx = Transaction(2, listOf(TxIn(OutPoint(TxHash(ByteVector32.One), 0), TxIn.SEQUENCE_FINAL)), listOf(TxOut(100_000.sat(), script)), 0)
+            val tx = Transaction(2, listOf(TxIn(OutPoint(inputTx, 0), TxIn.SEQUENCE_FINAL)), listOf(TxOut(90_000.sat(), p2wpkh)), 0)
+            val psbt = Psbt(tx).updateNonWitnessInput(inputTx, 0, redeemScript).right!!
+            // The legacy digest doesn't apply to witness programs: a signature that uses it can never be valid.
+            assertIs<UpdateFailure.InvalidNonWitnessUtxo>(psbt.sign(priv, 0).left)
+        }
+    }
+
+    @Test
+    fun `do not sign unknown witness programs`() {
+        val priv = PrivateKey(ByteVector32("0101010101010101010101010101010101010101010101010101010101010101"))
+        for (script in listOf(listOf(OP_2, OP_PUSHDATA(ByteArray(32) { 1 })), listOf(OP_1, OP_PUSHDATA(ByteArray(20) { 1 })), listOf(OP_0, OP_PUSHDATA(ByteArray(25) { 1 })))) {
+            val inputTx = Transaction(2, listOf(TxIn(OutPoint(TxHash(ByteVector32.One), 0), TxIn.SEQUENCE_FINAL)), listOf(TxOut(100_000.sat(), script)), 0)
+            val tx = Transaction(2, listOf(TxIn(OutPoint(inputTx, 0), TxIn.SEQUENCE_FINAL)), listOf(TxOut(90_000.sat(), Script.pay2wpkh(priv.publicKey()))), 0)
+            val psbt = Psbt(tx).updateWitnessInputTx(inputTx, 0).right!!
+            assertIs<UpdateFailure.InvalidWitnessUtxo>(psbt.sign(priv, 0).left)
+        }
+    }
+
+    /** Serializes a psbt with a single input, after [edit]ing the key-value map of that input. */
+    private fun editFirstInput(psbt: Psbt, edit: (List<Pair<ByteVector, ByteVector>>) -> List<Pair<ByteVector, ByteVector>>): ByteVector {
+        val input = ByteArrayInput(Psbt.write(psbt).toByteArray())
+        val out = ByteArrayOutput()
+        repeat(5) { out.write(input.read()) } // magic bytes and separator
+        var map = 0
+        while (input.availableBytes > 0) {
+            val entries = buildList {
+                while (true) {
+                    val key = BtcSerializer.bytes(input, BtcSerializer.varint(input).toInt())
+                    if (key.isEmpty()) break
+                    add(key.byteVector() to BtcSerializer.bytes(input, BtcSerializer.varint(input).toInt()).byteVector())
+                }
+            }
+            (if (map++ == 1) edit(entries) else entries).forEach { (key, value) ->
+                BtcSerializer.writeVarint(key.size(), out)
+                out.write(key.toByteArray())
+                BtcSerializer.writeVarint(value.size(), out)
+                out.write(value.toByteArray())
+            }
+            out.write(0)
+        }
+        return out.toByteArray().byteVector()
     }
 
     private fun readValidPsbt(hex: String): Psbt {

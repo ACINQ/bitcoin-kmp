@@ -23,6 +23,8 @@ import fr.acinq.bitcoin.SigHash.SIGHASH_DEFAULT
 import fr.acinq.bitcoin.SigHash.SIGHASH_NONE
 import fr.acinq.bitcoin.SigHash.SIGHASH_SINGLE
 import fr.acinq.bitcoin.crypto.Pack
+import fr.acinq.bitcoin.io.ByteArrayInput
+import fr.acinq.bitcoin.io.ByteArrayOutput
 import fr.acinq.bitcoin.utils.Either
 import fr.acinq.bitcoin.utils.flatMap
 import fr.acinq.secp256k1.Hex
@@ -819,6 +821,77 @@ class PsbtTestsCommon {
             )
         )
         assertEquals(combined.right, expected)
+    }
+
+    @Test
+    fun `read finalized inputs that were not emptied`() {
+        val priv = PrivateKey(ByteVector32("0101010101010101010101010101010101010101010101010101010101010101"))
+        val pub = priv.publicKey()
+        val derivationPath = ByteVector("06") + pub.value to ByteVector("0102030400000080")
+        val leftovers = listOf(
+            derivationPath,
+            ByteVector("03") to ByteVector("01000000"),
+            ByteVector("02") + pub.value to ByteVector("300602010102010101"),
+        )
+
+        // BIP 174 says that finalizers "should" clear the other fields, so they may still be there.
+        val witnessPsbt = run {
+            val inputTx = Transaction(2, listOf(TxIn(OutPoint(TxHash(ByteVector32.One), 0), TxIn.SEQUENCE_FINAL)), listOf(TxOut(100_000.sat(), Script.pay2wpkh(pub))), 0)
+            val tx = Transaction(2, listOf(TxIn(OutPoint(inputTx, 0), TxIn.SEQUENCE_FINAL)), listOf(TxOut(90_000.sat(), Script.pay2wpkh(pub))), 0)
+            val signed = Psbt(tx).updateWitnessInputTx(inputTx, 0).flatMap { it.sign(priv, 0) }.right!!
+            signed.psbt.finalizeWitnessInput(0, Script.witnessPay2wpkh(pub, signed.sig)).right!!
+        }
+        val nonWitnessPsbt = run {
+            val inputTx = Transaction(2, listOf(TxIn(OutPoint(TxHash(ByteVector32.One), 0), TxIn.SEQUENCE_FINAL)), listOf(TxOut(100_000.sat(), Script.pay2pkh(pub))), 0)
+            val tx = Transaction(2, listOf(TxIn(OutPoint(inputTx, 0), TxIn.SEQUENCE_FINAL)), listOf(TxOut(90_000.sat(), Script.pay2wpkh(pub))), 0)
+            val signed = Psbt(tx).updateNonWitnessInput(inputTx, 0).flatMap { it.sign(priv, 0) }.right!!
+            signed.psbt.finalizeNonWitnessInput(0, listOf(OP_PUSHDATA(signed.sig), OP_PUSHDATA(pub))).right!!
+        }
+        for (psbt in listOf(witnessPsbt, nonWitnessPsbt)) {
+            assertNotNull(psbt.extract().right)
+            for (leftover in leftovers) {
+                val decoded = Psbt.read(editFirstInput(psbt) { it + leftover }).right!!
+                assertEquals(psbt, decoded)
+                assertEquals(psbt.extract(), decoded.extract())
+            }
+        }
+        // The utxo and the final scripts are kept when a segwit input only provides the previous transaction.
+        val decoded = Psbt.read(editFirstInput(witnessPsbt) { entries -> entries.filter { it.first[0] != 0x01.toByte() } }).right!!
+        assertEquals(witnessPsbt, decoded)
+    }
+
+    @Test
+    fun `combine finalized and unfinalized PSBTs`() {
+        val priv = PrivateKey(ByteVector32("0101010101010101010101010101010101010101010101010101010101010101"))
+        val pub = priv.publicKey()
+        val inputTx = Transaction(2, listOf(TxIn(OutPoint(TxHash(ByteVector32.One), 0), TxIn.SEQUENCE_FINAL)), listOf(TxOut(100_000.sat(), Script.pay2wpkh(pub))), 0)
+        val tx = Transaction(2, listOf(TxIn(OutPoint(inputTx, 0), TxIn.SEQUENCE_FINAL)), listOf(TxOut(90_000.sat(), Script.pay2wpkh(pub))), 0)
+        val signed = Psbt(tx).updateWitnessInputTx(inputTx, 0).flatMap { it.sign(priv, 0) }.right!!
+        val finalized = signed.psbt.finalizeWitnessInput(0, Script.witnessPay2wpkh(pub, signed.sig)).right!!
+        assertEquals(finalized, Psbt.combine(finalized, signed.psbt).right)
+        assertEquals(finalized, Psbt.combine(signed.psbt, finalized).right)
+    }
+
+    @Test
+    fun `keep signatures and scripts of inputs without utxo`() {
+        val priv = PrivateKey(ByteVector32("0101010101010101010101010101010101010101010101010101010101010101"))
+        val pub = priv.publicKey()
+        val witnessScript = Script.createMultiSigMofN(1, listOf(pub))
+        val redeemScript = Script.pay2wsh(witnessScript)
+        val inputTx = Transaction(2, listOf(TxIn(OutPoint(TxHash(ByteVector32.One), 0), TxIn.SEQUENCE_FINAL)), listOf(TxOut(100_000.sat(), Script.pay2sh(redeemScript))), 0)
+        val tx = Transaction(2, listOf(TxIn(OutPoint(inputTx, 0), TxIn.SEQUENCE_FINAL)), listOf(TxOut(90_000.sat(), Script.pay2wpkh(pub))), 0)
+        val updated = Psbt(tx).updateWitnessInputTx(inputTx, 0, redeemScript, witnessScript).right!!
+        val signed = updated.sign(priv, 0).right!!
+        val withoutUtxo = editFirstInput(signed.psbt) { entries -> entries.filter { it.first[0] != 0x00.toByte() && it.first[0] != 0x01.toByte() } }
+        val decoded = Psbt.read(withoutUtxo).right!!
+        assertNull(decoded.inputs[0].witnessUtxo)
+        assertEquals(mapOf(pub to signed.sig), decoded.inputs[0].partialSigs)
+        assertEquals(redeemScript, decoded.inputs[0].redeemScript)
+        assertEquals(witnessScript, decoded.inputs[0].witnessScript)
+        assertEquals(withoutUtxo, Psbt.write(decoded))
+        // They are still there when the utxo is added.
+        assertEquals(signed.psbt, decoded.updateWitnessInputTx(inputTx, 0).right)
+        assertEquals(signed.psbt, Psbt.combine(decoded, updated).right)
     }
 
     @Test
@@ -1631,6 +1704,31 @@ class PsbtTestsCommon {
             spendingTx.signInput(0, Script.pay2pkh(pubKey), SIGHASH_ALL, 100000.sat(), SigVersion.SIGVERSION_WITNESS_V0, privKey)
         )
         assertEquals(expectedSig, signResult.right!!.sig)
+    }
+
+    /** Serializes a psbt with a single input, after [edit]ing the key-value map of that input. */
+    private fun editFirstInput(psbt: Psbt, edit: (List<Pair<ByteVector, ByteVector>>) -> List<Pair<ByteVector, ByteVector>>): ByteVector {
+        val input = ByteArrayInput(Psbt.write(psbt).toByteArray())
+        val out = ByteArrayOutput()
+        repeat(5) { out.write(input.read()) } // magic bytes and separator
+        var map = 0
+        while (input.availableBytes > 0) {
+            val entries = buildList {
+                while (true) {
+                    val key = BtcSerializer.bytes(input, BtcSerializer.varint(input).toInt())
+                    if (key.isEmpty()) break
+                    add(key.byteVector() to BtcSerializer.bytes(input, BtcSerializer.varint(input).toInt()).byteVector())
+                }
+            }
+            (if (map++ == 1) edit(entries) else entries).forEach { (key, value) ->
+                BtcSerializer.writeVarint(key.size(), out)
+                out.write(key.toByteArray())
+                BtcSerializer.writeVarint(value.size(), out)
+                out.write(value.toByteArray())
+            }
+            out.write(0)
+        }
+        return out.toByteArray().byteVector()
     }
 
     private fun readValidPsbt(hex: String): Psbt {

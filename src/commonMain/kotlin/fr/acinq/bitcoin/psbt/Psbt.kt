@@ -84,8 +84,8 @@ public data class Psbt(@JvmField val global: Global, @JvmField val inputs: List<
                 sighashType ?: input.sighashType,
                 input.partialSigs,
                 input.derivationPaths + derivationPaths,
-                redeemScript,
-                witnessScript,
+                redeemScript ?: input.redeemScript,
+                witnessScript ?: input.witnessScript,
                 input.ripemd160,
                 input.sha256,
                 input.hash160,
@@ -148,8 +148,8 @@ public data class Psbt(@JvmField val global: Global, @JvmField val inputs: List<
                 sighashType ?: input.sighashType,
                 input.partialSigs,
                 input.derivationPaths + derivationPaths,
-                redeemScript,
-                witnessScript,
+                redeemScript ?: input.redeemScript,
+                witnessScript ?: input.witnessScript,
                 input.ripemd160,
                 input.sha256,
                 input.hash160,
@@ -205,7 +205,7 @@ public data class Psbt(@JvmField val global: Global, @JvmField val inputs: List<
                 sighashType ?: input.sighashType,
                 input.partialSigs,
                 input.derivationPaths + derivationPaths,
-                redeemScript,
+                redeemScript ?: input.redeemScript,
                 input.ripemd160,
                 input.sha256,
                 input.hash160,
@@ -1130,19 +1130,20 @@ public data class Psbt(@JvmField val global: Global, @JvmField val inputs: List<
             unknown: List<DataEntry>
         ): Input {
             val outputIndex = txIn.outPoint.index.toInt()
-            val emptied = redeemScript == null && witnessScript == null && partialSigs.isEmpty() && derivationPaths.isEmpty() && sighashType == null
+            val utxo = witnessUtxo ?: nonWitnessUtxo?.txOut?.get(outputIndex)
             return when {
                 // @formatter:off
                 // If the input is P2A, it doesn't need any signature to be finalized, anyone can spend it.
                 witnessUtxo != null && witnessUtxo.publicKeyScript == Script.write(Script.pay2anchor).byteVector() -> Input.WitnessInput.FinalizedWitnessInput(witnessUtxo, nonWitnessUtxo, Script.witnessPay2anchor, scriptSig, ripemd160, sha256, hash160, hash256, unknown)
                 nonWitnessUtxo != null && nonWitnessUtxo.txOut[outputIndex].publicKeyScript == Script.write(Script.pay2anchor).byteVector() -> Input.WitnessInput.FinalizedWitnessInput(nonWitnessUtxo.txOut[outputIndex], nonWitnessUtxo, Script.witnessPay2anchor, scriptSig, ripemd160, sha256, hash160, hash256, unknown)
-                // If the input is finalized, it must have been emptied otherwise it's invalid.
-                witnessUtxo != null && scriptWitness != null && emptied -> Input.WitnessInput.FinalizedWitnessInput(witnessUtxo, nonWitnessUtxo, scriptWitness, scriptSig, ripemd160, sha256, hash160, hash256, unknown)
-                nonWitnessUtxo != null && scriptSig != null && emptied -> Input.NonWitnessInput.FinalizedNonWitnessInput(nonWitnessUtxo, txIn.outPoint.index.toInt(), scriptSig, ripemd160, sha256, hash160, hash256, unknown)
-                (scriptSig != null || scriptWitness != null) && emptied -> Input.FinalizedInputWithoutUtxo(scriptWitness, scriptSig, ripemd160, sha256, hash160, hash256, unknown)
+                // An input that has a final scriptSig or scriptWitness is finalized, whatever else it contains: BIP 174 only says that finalizers
+                // "should" clear the other fields. We ignore what they left, since it isn't needed anymore.
+                utxo != null && scriptWitness != null -> Input.WitnessInput.FinalizedWitnessInput(utxo, nonWitnessUtxo, scriptWitness, scriptSig, ripemd160, sha256, hash160, hash256, unknown)
+                nonWitnessUtxo != null && scriptSig != null -> Input.NonWitnessInput.FinalizedNonWitnessInput(nonWitnessUtxo, txIn.outPoint.index.toInt(), scriptSig, ripemd160, sha256, hash160, hash256, unknown)
+                scriptSig != null || scriptWitness != null -> Input.FinalizedInputWithoutUtxo(scriptWitness, scriptSig, ripemd160, sha256, hash160, hash256, unknown)
                 witnessUtxo != null -> Input.WitnessInput.PartiallySignedWitnessInput(witnessUtxo, nonWitnessUtxo, sighashType, partialSigs, derivationPaths, redeemScript, witnessScript, ripemd160, sha256, hash160, hash256, taprootKeySignature, taprootDerivationPaths, taprootInternalKey, unknown)
                 nonWitnessUtxo != null -> Input.NonWitnessInput.PartiallySignedNonWitnessInput(nonWitnessUtxo, txIn.outPoint.index.toInt(), sighashType, partialSigs, derivationPaths, redeemScript, ripemd160, sha256, hash160, hash256, unknown)
-                else -> Input.PartiallySignedInputWithoutUtxo(sighashType, derivationPaths, ripemd160, sha256, hash160, hash256, taprootKeySignature, taprootDerivationPaths, taprootInternalKey, unknown)
+                else -> Input.PartiallySignedInputWithoutUtxo(sighashType, derivationPaths, ripemd160, sha256, hash160, hash256, taprootKeySignature, taprootDerivationPaths, taprootInternalKey, unknown, partialSigs, redeemScript, witnessScript)
                 // @formatter:on
             }
         }
@@ -1317,12 +1318,12 @@ public sealed class Input {
         override val taprootDerivationPaths: Map<XonlyPublicKey, TaprootBip32DerivationPath>,
         override val taprootInternalKey: XonlyPublicKey?,
         override val unknown: List<DataEntry>,
+        override val partialSigs: Map<PublicKey, ByteVector> = mapOf(),
+        override val redeemScript: List<ScriptElt>? = null,
+        override val witnessScript: List<ScriptElt>? = null
     ) : Input() {
         override val nonWitnessUtxo: Transaction? = null
         override val witnessUtxo: TxOut? = null
-        override val redeemScript: List<ScriptElt>? = null
-        override val witnessScript: List<ScriptElt>? = null
-        override val partialSigs: Map<PublicKey, ByteVector> = mapOf()
         override val scriptSig: List<ScriptElt>? = null
         override val scriptWitness: ScriptWitness? = null
     }

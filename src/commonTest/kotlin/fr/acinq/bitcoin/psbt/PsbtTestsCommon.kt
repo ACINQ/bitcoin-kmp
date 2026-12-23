@@ -23,6 +23,7 @@ import fr.acinq.bitcoin.SigHash.SIGHASH_DEFAULT
 import fr.acinq.bitcoin.SigHash.SIGHASH_NONE
 import fr.acinq.bitcoin.SigHash.SIGHASH_SINGLE
 import fr.acinq.bitcoin.crypto.Pack
+import fr.acinq.bitcoin.io.ByteArrayOutput
 import fr.acinq.bitcoin.utils.Either
 import fr.acinq.bitcoin.utils.flatMap
 import fr.acinq.secp256k1.Hex
@@ -266,6 +267,49 @@ class PsbtTestsCommon {
             )
         )
         assertEquals(Psbt.read(Psbt.write(txIdMismatch)), Either.Left(ParseFailure.InvalidTxInput("non-witness utxo does not match psbt outpoint")))
+    }
+
+    @Test
+    fun `reject trailing bytes in values and unexpected key data`() {
+        val pub = PrivateKey(ByteVector32.One).publicKey()
+        val inputTx = Transaction(2, listOf(TxIn(OutPoint(TxHash(ByteVector32.One), 0), TxIn.SEQUENCE_FINAL)), listOf(TxOut(100_000.sat(), Script.pay2wpkh(pub))), 0)
+        val tx = Transaction(2, listOf(TxIn(OutPoint(inputTx, 0), TxIn.SEQUENCE_FINAL)), listOf(TxOut(90_000.sat(), Script.pay2wpkh(pub))), 0)
+
+        fun entry(key: String, value: ByteArray): ByteArray {
+            val out = ByteArrayOutput()
+            BtcSerializer.writeVarint(key.length / 2, out)
+            out.write(Hex.decode(key))
+            BtcSerializer.writeVarint(value.size, out)
+            out.write(value)
+            return out.toByteArray()
+        }
+
+        val globalTx = Transaction.write(tx, Protocol.PROTOCOL_VERSION or Transaction.SERIALIZE_TRANSACTION_NO_WITNESS)
+        fun psbt(global: ByteArray = entry("00", globalTx), input: ByteArray = byteArrayOf(), output: ByteArray = byteArrayOf()): ByteArray =
+            Hex.decode("70736274ff") + global + 0 + input + 0 + output + 0
+
+        assertTrue(Psbt.read(psbt()).isRight)
+        assertIs<ParseFailure.InvalidGlobalTx>(Psbt.read(psbt(global = entry("00", globalTx + 0))).left)
+
+        val inputValues = mapOf("00" to Transaction.write(inputTx), "01" to TxOut.write(inputTx.txOut[0]), "08" to ScriptWitness.write(ScriptWitness(listOf(pub.value))))
+        for ((key, value) in inputValues) {
+            assertTrue(Psbt.read(psbt(input = entry(key, value))).isRight)
+            assertIs<ParseFailure.InvalidTxInput>(Psbt.read(psbt(input = entry(key, value + 0))).left)
+        }
+
+        // These types don't have key data: a longer key is invalid, even when it comes after a valid entry of the same type.
+        assertIs<ParseFailure.InvalidGlobalTx>(Psbt.read(psbt(global = entry("00", globalTx) + entry("0001", globalTx))).left)
+        assertIs<ParseFailure.InvalidPsbtVersion>(Psbt.read(psbt(global = entry("00", globalTx) + entry("fb", ByteArray(4)) + entry("fb01", ByteArray(4)))).left)
+        val validInput = inputValues + mapOf("03" to Hex.decode("01000000"), "04" to byteArrayOf(), "05" to byteArrayOf(), "07" to byteArrayOf(), "13" to ByteArray(64), "17" to pub.xOnly().value.toByteArray())
+        for ((key, value) in validInput) {
+            assertTrue(Psbt.read(psbt(input = entry(key, value))).isRight, "input type $key")
+            assertIs<ParseFailure.InvalidTxInput>(Psbt.read(psbt(input = entry(key, value) + entry(key + "01", value))).left, "input type $key")
+        }
+        val validOutput = mapOf("00" to byteArrayOf(), "01" to byteArrayOf(), "05" to pub.xOnly().value.toByteArray())
+        for ((key, value) in validOutput) {
+            assertTrue(Psbt.read(psbt(output = entry(key, value))).isRight, "output type $key")
+            assertIs<ParseFailure.InvalidTxOutput>(Psbt.read(psbt(output = entry(key, value) + entry(key + "01", value))).left, "output type $key")
+        }
     }
 
     @Test

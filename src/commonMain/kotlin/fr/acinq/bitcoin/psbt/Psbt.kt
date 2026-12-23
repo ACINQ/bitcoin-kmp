@@ -394,6 +394,8 @@ public data class Psbt(@JvmField val global: Global, @JvmField val inputs: List<
                 }
             }
         }
+        // Witness programs use a different digest: signing them as non-segwit inputs would create a signature that can never be valid.
+        if (Script.isNativeWitnessScript(redeemScript)) return Either.Left(UpdateFailure.InvalidNonWitnessUtxo("cannot sign a segwit output as a non-segwit input"))
         val sig = ByteVector(global.tx.signInput(inputIndex, redeemScript, input.sighashType ?: SigHash.SIGHASH_ALL, input.amount, SigVersion.SIGVERSION_BASE, priv))
         return Either.Right(Pair(input.copy(partialSigs = input.partialSigs + (priv.publicKey() to sig)), sig))
     }
@@ -454,11 +456,8 @@ public data class Psbt(@JvmField val global: Global, @JvmField val inputs: List<
                 }
                 else -> Either.Left(UpdateFailure.InvalidWitnessUtxo("redeem script is not a supported segwit witness program"))
             }
-            else -> {
-                val script = input.witnessScript ?: input.redeemScript ?: pubkeyScript
-                val sig = ByteVector(global.tx.signInput(inputIndex, script, input.sighashType ?: SigHash.SIGHASH_ALL, input.amount, SigVersion.SIGVERSION_WITNESS_V0, priv))
-                Either.Right(Pair(input.copy(partialSigs = input.partialSigs + (priv.publicKey() to sig)), sig))
-            }
+            // We don't know how to sign other witness programs: they don't have any spending rules yet.
+            else -> Either.Left(UpdateFailure.InvalidWitnessUtxo("unsupported witness program"))
         }
     }
 
@@ -1130,6 +1129,11 @@ public data class Psbt(@JvmField val global: Global, @JvmField val inputs: List<
             unknown: List<DataEntry>
         ): Input {
             val outputIndex = txIn.outPoint.index.toInt()
+            // BIP 174 allows segwit inputs to provide the previous transaction only: the script they spend tells us that they are segwit inputs.
+            val segwitUtxo = witnessUtxo ?: nonWitnessUtxo?.txOut?.get(outputIndex)?.takeIf { txOut ->
+                Script.isNativeWitnessScript(txOut.publicKeyScript) ||
+                        (redeemScript != null && Script.isNativeWitnessScript(redeemScript) && txOut.publicKeyScript.contentEquals(Script.write(Script.pay2sh(redeemScript))))
+            }
             val emptied = redeemScript == null && witnessScript == null && partialSigs.isEmpty() && derivationPaths.isEmpty() && sighashType == null
             return when {
                 // @formatter:off
@@ -1137,10 +1141,10 @@ public data class Psbt(@JvmField val global: Global, @JvmField val inputs: List<
                 witnessUtxo != null && witnessUtxo.publicKeyScript == Script.write(Script.pay2anchor).byteVector() -> Input.WitnessInput.FinalizedWitnessInput(witnessUtxo, nonWitnessUtxo, Script.witnessPay2anchor, scriptSig, ripemd160, sha256, hash160, hash256, unknown)
                 nonWitnessUtxo != null && nonWitnessUtxo.txOut[outputIndex].publicKeyScript == Script.write(Script.pay2anchor).byteVector() -> Input.WitnessInput.FinalizedWitnessInput(nonWitnessUtxo.txOut[outputIndex], nonWitnessUtxo, Script.witnessPay2anchor, scriptSig, ripemd160, sha256, hash160, hash256, unknown)
                 // If the input is finalized, it must have been emptied otherwise it's invalid.
-                witnessUtxo != null && scriptWitness != null && emptied -> Input.WitnessInput.FinalizedWitnessInput(witnessUtxo, nonWitnessUtxo, scriptWitness, scriptSig, ripemd160, sha256, hash160, hash256, unknown)
+                segwitUtxo != null && scriptWitness != null && emptied -> Input.WitnessInput.FinalizedWitnessInput(segwitUtxo, nonWitnessUtxo, scriptWitness, scriptSig, ripemd160, sha256, hash160, hash256, unknown)
                 nonWitnessUtxo != null && scriptSig != null && emptied -> Input.NonWitnessInput.FinalizedNonWitnessInput(nonWitnessUtxo, txIn.outPoint.index.toInt(), scriptSig, ripemd160, sha256, hash160, hash256, unknown)
                 (scriptSig != null || scriptWitness != null) && emptied -> Input.FinalizedInputWithoutUtxo(scriptWitness, scriptSig, ripemd160, sha256, hash160, hash256, unknown)
-                witnessUtxo != null -> Input.WitnessInput.PartiallySignedWitnessInput(witnessUtxo, nonWitnessUtxo, sighashType, partialSigs, derivationPaths, redeemScript, witnessScript, ripemd160, sha256, hash160, hash256, taprootKeySignature, taprootDerivationPaths, taprootInternalKey, unknown)
+                segwitUtxo != null -> Input.WitnessInput.PartiallySignedWitnessInput(segwitUtxo, nonWitnessUtxo, sighashType, partialSigs, derivationPaths, redeemScript, witnessScript, ripemd160, sha256, hash160, hash256, taprootKeySignature, taprootDerivationPaths, taprootInternalKey, unknown)
                 nonWitnessUtxo != null -> Input.NonWitnessInput.PartiallySignedNonWitnessInput(nonWitnessUtxo, txIn.outPoint.index.toInt(), sighashType, partialSigs, derivationPaths, redeemScript, ripemd160, sha256, hash160, hash256, unknown)
                 else -> Input.PartiallySignedInputWithoutUtxo(sighashType, derivationPaths, ripemd160, sha256, hash160, hash256, taprootKeySignature, taprootDerivationPaths, taprootInternalKey, unknown)
                 // @formatter:on
